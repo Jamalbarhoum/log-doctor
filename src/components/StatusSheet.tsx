@@ -24,6 +24,7 @@ export interface AppStatus {
   lastCheck: number | null;
   serverDown: { since: number | null; reason: string | null } | null;
   github: string | null;
+  repoName: string;
 }
 
 interface Props {

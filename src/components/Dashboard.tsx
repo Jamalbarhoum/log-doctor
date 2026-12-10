@@ -344,6 +344,9 @@ export function Dashboard() {
           repo={status.repo}
           baseBranch={status.baseBranch}
           github={status.github}
+          repoName={status.repoName}
+          host={status.host}
+          scanWindow={status.window}
           onClose={() => setSelected(null)}
           onChanged={onChanged}
         />

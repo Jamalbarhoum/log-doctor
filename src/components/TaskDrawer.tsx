@@ -5,6 +5,7 @@ import { CATEGORY_META, SEVERITY_META, STATUS_META } from "@/lib/categories";
 import type { FixSession, Task, TaskStatus } from "@/lib/types";
 import { SEV_COLOR, ago, dateTime, grafanaLink, prettySample } from "./format";
 import { Sparkline } from "./Sparkline";
+import { buildFixPrompt } from "./copyPrompt";
 
 interface Props {
   task: Task;
@@ -13,6 +14,9 @@ interface Props {
   repo: string | null;
   baseBranch: string;
   github: string | null;
+  repoName: string;
+  host: string;
+  scanWindow: string;
   onClose: () => void;
   onChanged: (t: Task, note?: string) => void;
 }
@@ -20,7 +24,7 @@ interface Props {
 const THINKING = ["يقرأ نماذج اللوج…", "يبحث عن الكود المرتبط في booking_api…", "يحدد السبب الجذري…", "يكتب خطة الحل…"];
 const CONF_LABEL = { low: "منخفضة", medium: "متوسطة", high: "عالية" } as const;
 
-export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github, onClose, onChanged }: Props) {
+export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github, repoName, host, scanWindow, onClose, onChanged }: Props) {
   const [planning, setPlanning] = useState(false);
   const [phase, setPhase] = useState(0);
   const [planError, setPlanError] = useState("");
@@ -29,6 +33,7 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
   const [fixError, setFixError] = useState("");
   const [starting, setStarting] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const [issuing, setIssuing] = useState(false);
   const [issueError, setIssueError] = useState("");
   const close = useCallback(() => {
@@ -103,6 +108,29 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
     }
   }
 
+  async function copyForClaude() {
+    const text = buildFixPrompt(task, { repo: repoName, branch: baseBranch, host, grafanaUrl, window: scanWindow });
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      // Older browsers / insecure contexts: fall back to a hidden textarea.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(ok ? "ok" : "fail");
+    if (ok) navigator.vibrate?.(10);
+    setTimeout(() => setCopied(""), 2200);
+  }
+
   async function openIssue() {
     setIssuing(true);
     setIssueError("");
@@ -161,6 +189,14 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
             {task.status !== "open" && <button className="btn" onClick={() => setStatus("open")}>إعادة فتح</button>}
             {task.status !== "ignored" && <button className="btn ghost" onClick={() => setStatus("ignored")}>تجاهل</button>}
           </div>
+
+          <button className={`copy-claude ${copied}`} onClick={copyForClaude} aria-live="polite">
+            <span>
+              <b>{copied === "ok" ? "تم النسخ" : copied === "fail" ? "تعذّر النسخ" : "نسخ المشكلة لـ Claude"}</b>
+              <small>{copied === "ok" ? "الصقه في Claude وهو يكمّل الحل" : `الخطأ والـ endpoint ونماذج اللوج، مع ${repoName}`}</small>
+            </span>
+            <em>{copied === "ok" ? "✓" : "نسخ"}</em>
+          </button>
 
           <h4 className="group-title">التفاصيل</h4>
           <div className="group">

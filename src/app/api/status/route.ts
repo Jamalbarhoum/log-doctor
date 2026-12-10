@@ -26,5 +26,6 @@ export async function GET() {
     lastCheck: alerts?.lastCheck ?? null,
     serverDown: alerts?.downNotified ? { since: alerts.downSince ?? null, reason: alerts.downReason ?? null } : null,
     github: githubEnabled() ? config.githubRepo : null,
+    repoName: config.githubRepo,
   });
 }

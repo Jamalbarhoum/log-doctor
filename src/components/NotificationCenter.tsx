@@ -13,6 +13,15 @@ const LEVELS: { key: Severity; label: string; hint: string }[] = [
 ];
 const DEFAULT: PushPrefs = { severities: ["critical", "high"], serverDown: true };
 
+const PREFS_KEY = "ld-push-prefs";
+function readLocalPrefs(): PushPrefs {
+  try {
+    return { ...DEFAULT, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") ?? {}) };
+  } catch {
+    return DEFAULT;
+  }
+}
+
 type State = "loading" | "unsupported" | "ios-browser" | "denied" | "off" | "on";
 
 function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
@@ -50,9 +59,22 @@ export function NotificationCenter({ status }: { status: AppStatus }) {
     setSub(current);
     if (res?.subscribed) {
       setPrefs(res.prefs);
+      localStorage.setItem(PREFS_KEY, JSON.stringify(res.prefs));
       setState("on");
-    } else {
-      setState("off"); // the server forgot this device (e.g. storage reset): offer to turn it on again
+      return;
+    }
+    // Permission and subscription still exist on the phone but the server lost its copy: save it again.
+    const local = readLocalPrefs();
+    try {
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: current.toJSON(), prefs: local }),
+      });
+      setPrefs(local);
+      setState("on");
+    } catch {
+      setState("off");
     }
   }, []);
 
@@ -63,6 +85,7 @@ export function NotificationCenter({ status }: { status: AppStatus }) {
   async function save(next: PushPrefs, s: PushSubscription | null = sub) {
     if (!s) return;
     setPrefs(next);
+    localStorage.setItem(PREFS_KEY, JSON.stringify(next));
     const res = await fetch("/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -125,7 +148,7 @@ export function NotificationCenter({ status }: { status: AppStatus }) {
     if (!sub) return;
     setBusy(true);
     setMsg(null);
-    const res = await fetch("/api/push/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    const res = await fetch("/api/push/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON() }) });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     setMsg(res.ok ? { ok: true, text: "انرسل، لازم يوصلك خلال ثواني" } : { ok: false, text: data.error ?? "فشل الإرسال" });
     setBusy(false);

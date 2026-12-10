@@ -1,0 +1,32 @@
+name: Log Doctor check
+
+# Every 5 minutes: scan Grafana and send push alerts (new critical/high problems, server down).
+# Needs repo secrets: APP_URL (e.g. https://log-doctor-eight.vercel.app) and CRON_SECRET (same value as on Vercel).
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: log-doctor-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run check
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::warning::Add APP_URL and CRON_SECRET in Settings → Secrets → Actions"; exit 0
+          fi
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}/api/cron/check" || echo 000)
+          cat out.json 2>/dev/null; echo
+          if [ "$code" != "200" ]; then echo "::error::check returned $code"; exit 1; fi

@@ -1,0 +1,16 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+.env
+data/*.json
+data/fix-logs
+data/worktrees
+.vercel
+
+# iOS
+ios/**/xcuserdata/
+ios/**/DerivedData/
+ios/build/
+.DS_Store

@@ -1,0 +1,207 @@
+import { config } from "./config";
+import type { LogLine } from "./types";
+
+/** Only lines that look like a problem are pulled from Loki. */
+const PROBLEM_FILTER = '|~ "(?i)(error|fatal|critical|exception|warn|fail|timeout|refused|denied|\\\\b5[0-9]{2}\\\\b)"';
+
+interface GrafanaPanel {
+  type?: string;
+  title?: string;
+  datasource?: { type?: string; uid?: string } | string | null;
+  targets?: { expr?: string; datasource?: { type?: string; uid?: string } | string | null }[];
+  panels?: GrafanaPanel[];
+}
+
+interface TemplateVar {
+  name: string;
+  type: string;
+  allValue?: string | null;
+  query?: unknown;
+  current?: { value?: string | string[] };
+}
+
+interface DashboardResponse {
+  dashboard: { panels?: GrafanaPanel[]; templating?: { list?: TemplateVar[] } };
+}
+
+interface LokiStream {
+  stream: Record<string, string>;
+  values: [string, string][];
+}
+
+export class GrafanaError extends Error {
+  constructor(message: string, public status?: number) {
+    super(message);
+  }
+}
+
+async function grafana<T>(pathname: string): Promise<T> {
+  // HTTP headers only carry Latin-1; a token typed on an Arabic keyboard or pasted with
+  // extra text otherwise fails with an unreadable ByteString error.
+  if (/[^\x21-\x7e]/.test(config.grafanaToken)) {
+    throw new GrafanaError(
+      "GRAFANA_TOKEN فيه حروف غير صحيحة (عربي أو مسافات). التوكن الصحيح يبدأ بـ glsa_ وكله حروف إنجليزية وأرقام — صحّحه في Vercel وأعد النشر.",
+    );
+  }
+  const res = await fetch(`${config.grafanaUrl}${pathname}`, {
+    headers: {
+      Authorization: `Bearer ${config.grafanaToken}`,
+      "X-Grafana-Org-Id": config.grafanaOrgId,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    const hint =
+      res.status === 401 || res.status === 403
+        ? " — check GRAFANA_TOKEN and that the service account can read org " + config.grafanaOrgId
+        : "";
+    throw new GrafanaError(`Grafana ${res.status} on ${pathname}${hint}. ${body.slice(0, 200)}`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+function walkPanels(panels: GrafanaPanel[] = []): GrafanaPanel[] {
+  return panels.flatMap((p) => [p, ...walkPanels(p.panels)]);
+}
+
+function dsUid(ds: GrafanaPanel["datasource"]): string | undefined {
+  if (!ds || typeof ds === "string") return undefined;
+  return ds.uid && !ds.uid.startsWith("$") ? ds.uid : undefined;
+}
+
+/** Replaces Grafana template variables in a LogQL expression. */
+function interpolate(expr: string, vars: TemplateVar[]): string {
+  const value = (name: string): string => {
+    if (name === "host") return config.host;
+    if (name === "search") return "";
+    const v = vars.find((x) => x.name === name);
+    return v?.allValue || ".*";
+  };
+  return expr
+    .replace(/\$\{(\w+)(?::\w+)?\}/g, (_, n: string) => value(n))
+    .replace(/\$(\w+)/g, (_, n: string) => value(n))
+    .replace(/\|[=~]\s*"(\(\?i\))?"/g, ""); // drop now-empty search filters
+}
+
+async function findLokiUid(): Promise<string> {
+  const list = await grafana<{ uid: string; type: string; isDefault?: boolean }[]>("/api/datasources");
+  const loki = list.filter((d) => d.type === "loki");
+  const pick = loki.find((d) => d.isDefault) ?? loki[0];
+  if (!pick) throw new GrafanaError("No Loki datasource found in Grafana");
+  return pick.uid;
+}
+
+/** Reads the logs dashboard and works out which Loki datasource and query it uses. */
+export async function resolveQuery(): Promise<{ uid: string; expr: string }> {
+  const fallbackExpr = config.lokiQuery || `{host="${config.host}"}`;
+  let uid: string | undefined;
+  let expr: string | undefined;
+  try {
+    const { dashboard } = await grafana<DashboardResponse>(`/api/dashboards/uid/${config.dashboardUid}`);
+    const vars = dashboard.templating?.list ?? [];
+    const panels = walkPanels(dashboard.panels);
+    const logsPanel = panels.find((p) => p.type === "logs" && p.targets?.some((t) => t.expr)) ??
+      panels.find((p) => p.targets?.some((t) => t.expr?.includes("{")));
+    const target = logsPanel?.targets?.find((t) => t.expr);
+    if (target?.expr && !config.lokiQuery) expr = interpolate(target.expr, vars);
+    uid = dsUid(target?.datasource) ?? dsUid(logsPanel?.datasource);
+    if (!uid) {
+      const dsVar = vars.find((v) => v.type === "datasource");
+      const cur = dsVar?.current?.value;
+      if (typeof cur === "string" && cur && !cur.startsWith("$")) uid = cur;
+    }
+  } catch (e) {
+    if (e instanceof GrafanaError && (e.status === 401 || e.status === 403)) throw e;
+  }
+  return { uid: uid ?? (await findLokiUid()), expr: expr ?? fallbackExpr };
+}
+
+/** Pulls problem lines for the scan window, newest first, paging until maxLines. */
+export async function fetchLogs(): Promise<{ lines: LogLine[]; query: string }> {
+  const { uid, expr } = await resolveQuery();
+  const query = `${expr} ${PROBLEM_FILTER}`;
+  const startNs = BigInt(Date.now() - config.windowMs) * 1_000_000n;
+  let endNs = BigInt(Date.now()) * 1_000_000n;
+  const lines: LogLine[] = [];
+
+  while (lines.length < config.maxLines) {
+    const limit = Math.min(5000, config.maxLines - lines.length);
+    const qs = new URLSearchParams({
+      query,
+      start: startNs.toString(),
+      end: endNs.toString(),
+      limit: String(limit),
+      direction: "backward",
+    });
+    const data = await grafana<{ data: { result: LokiStream[] } }>(
+      `/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`,
+    );
+    const page: { ns: bigint; line: LogLine }[] = [];
+    for (const s of data.data.result) {
+      for (const [ns, line] of s.values) {
+        page.push({ ns: BigInt(ns), line: { ts: Number(BigInt(ns) / 1_000_000n), line, labels: s.stream } });
+      }
+    }
+    if (page.length === 0) break;
+    lines.push(...page.map((p) => p.line));
+    if (page.length < limit) break;
+    const oldest = page.reduce((m, p) => (p.ns < m ? p.ns : m), page[0].ns);
+    endNs = oldest - 1n;
+    if (endNs <= startNs) break;
+  }
+  return { lines, query };
+}
+
+export type Membership = "member" | "not_member" | "unknown";
+
+/**
+ * Is this email a user of the Grafana org? "unknown" when the service account may not list
+ * org users (403) or no token is configured, so the caller can fall back to the domain rule.
+ */
+export async function grafanaMembership(email: string): Promise<{ result: Membership; reason?: string }> {
+  if (!config.grafanaToken) return { result: "unknown", reason: "no GRAFANA_TOKEN" };
+  const want = email.toLowerCase();
+  try {
+    const data = await grafana<{ orgUsers?: { email?: string; login?: string }[] }>(
+      `/api/org/users/search?query=${encodeURIComponent(want)}&perpage=20&page=1`,
+    );
+    const hit = (data.orgUsers ?? []).some((u) => u.email?.toLowerCase() === want || u.login?.toLowerCase() === want);
+    return { result: hit ? "member" : "not_member" };
+  } catch (e) {
+    const status = e instanceof GrafanaError ? e.status : undefined;
+    if (status === 401 || status === 403) return { result: "unknown", reason: `Grafana ${status}: token cannot list org users` };
+    return { result: "unknown", reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Can the service account list org users? null when there is no token to ask with. */
+export async function canCheckMembership(): Promise<boolean | null> {
+  if (!config.grafanaToken) return null;
+  try {
+    await grafana(`/api/org/users/search?perpage=1&page=1`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Has the host written any log line in the last `minutes`? Uses only the stream selector of
+ * the dashboard query (no problem filter), so a healthy but quiet server still counts as alive.
+ */
+export async function hostIsLogging(minutes: number): Promise<boolean> {
+  const { uid, expr } = await resolveQuery();
+  const selector = expr.match(/\{[^}]*\}/)?.[0] ?? `{host="${config.host}"}`;
+  const qs = new URLSearchParams({
+    query: selector,
+    start: (BigInt(Date.now() - minutes * 60_000) * 1_000_000n).toString(),
+    end: (BigInt(Date.now()) * 1_000_000n).toString(),
+    limit: "1",
+    direction: "backward",
+  });
+  const data = await grafana<{ data: { result: LokiStream[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
+  return data.data.result.some((s) => s.values.length > 0);
+}

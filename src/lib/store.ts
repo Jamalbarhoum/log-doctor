@@ -1,0 +1,124 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { config } from "./config";
+import type { Issue, ScanInfo, Store, Task } from "./types";
+
+const FILE = path.join(config.dataDir, "store.json");
+let queue: Promise<unknown> = Promise.resolve();
+
+const REDIS_KEY = "log-doctor:store";
+
+async function redis(cmd: string[]): Promise<unknown> {
+  const res = await fetch(config.redisUrl, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.redisToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(cmd),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Redis ${res.status}`);
+  return ((await res.json()) as { result: unknown }).result;
+}
+
+const useRedis = () => Boolean(config.redisUrl && config.redisToken);
+
+async function read(): Promise<Store> {
+  if (useRedis()) {
+    // Let Redis errors surface: treating them as "empty" would overwrite every task on the next write.
+    const raw = (await redis(["GET", REDIS_KEY])) as string | null;
+    return raw ? (JSON.parse(raw) as Store) : { tasks: {} };
+  }
+  try {
+    return JSON.parse(await fs.readFile(FILE, "utf8")) as Store;
+  } catch {
+    return { tasks: {} };
+  }
+}
+
+async function write(store: Store): Promise<void> {
+  if (useRedis()) {
+    await redis(["SET", REDIS_KEY, JSON.stringify(store)]);
+    return;
+  }
+  await fs.mkdir(config.dataDir, { recursive: true });
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(store, null, 2));
+  await fs.rename(tmp, FILE);
+}
+
+/** Serialises every read-modify-write so concurrent requests never clobber each other. */
+export function mutate<T>(fn: (store: Store) => T | Promise<T>): Promise<T> {
+  const run = queue.then(async () => {
+    const store = await read();
+    const result = await fn(store);
+    await write(store);
+    return result;
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+export async function getStore(): Promise<Store> {
+  await queue.catch(() => undefined);
+  return read();
+}
+
+export async function getTask(id: string): Promise<Task | undefined> {
+  return (await getStore()).tasks[id];
+}
+
+/** Merges a scan's issues into the task list: new issues become tasks, resolved ones that come back reopen. */
+export function applyScan(issues: Issue[], info: ScanInfo): Promise<Store> {
+  return mutate((store) => {
+    const now = Date.now();
+    for (const issue of issues) {
+      const existing = store.tasks[issue.fingerprint];
+      if (!existing) {
+        store.tasks[issue.fingerprint] = {
+          ...issue,
+          id: issue.fingerprint,
+          status: "open",
+          createdAt: now,
+          updatedAt: now,
+          totalSeen: issue.count,
+        };
+        continue;
+      }
+      const newSince = existing.resolvedAt && issue.lastSeen > existing.resolvedAt;
+      const grew = issue.lastSeen > existing.lastSeen;
+      Object.assign(existing, {
+        ...issue,
+        firstSeen: Math.min(existing.firstSeen, issue.firstSeen),
+        totalSeen: existing.totalSeen + (grew ? Math.max(0, issue.count - existing.count) : 0),
+        updatedAt: now,
+      });
+      if (existing.status === "resolved" && newSince) {
+        existing.status = "open";
+        existing.regressed = true;
+        existing.resolvedAt = undefined;
+      }
+    }
+    // Issues that no longer appear in the window keep their task, with a zero live count.
+    const seen = new Set(issues.map((i) => i.fingerprint));
+    for (const t of Object.values(store.tasks)) {
+      if (!seen.has(t.id)) {
+        t.count = 0;
+        t.timeline = t.timeline.map(() => 0);
+      }
+    }
+    store.lastScan = info;
+    return store;
+  });
+}
+
+export function updateTask(id: string, patch: Partial<Task>): Promise<Task | undefined> {
+  return mutate((store) => {
+    const t = store.tasks[id];
+    if (!t) return undefined;
+    Object.assign(t, patch, { updatedAt: Date.now() });
+    if (patch.status === "resolved") {
+      t.resolvedAt = Date.now();
+      t.regressed = false;
+    }
+    return t;
+  });
+}

@@ -144,13 +144,19 @@ export function NotificationCenter({ status }: { status: AppStatus }) {
     }
   }
 
-  async function test() {
+  async function test(delay = 0) {
     if (!sub) return;
     setBusy(true);
     setMsg(null);
-    const res = await fetch("/api/push/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON() }) });
+    const res = await fetch("/api/push/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON(), delay }) });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setMsg(res.ok ? { ok: true, text: "انرسل، لازم يوصلك خلال ثواني" } : { ok: false, text: data.error ?? "فشل الإرسال" });
+    setMsg(
+      !res.ok
+        ? { ok: false, text: data.error ?? "فشل الإرسال" }
+        : delay
+          ? { ok: true, text: `سكّر التطبيق الحين، الإشعار بيوصلك بعد ${delay} ثانية` }
+          : { ok: true, text: "انرسل، لازم يوصلك خلال ثواني" },
+    );
     setBusy(false);
   }
 
@@ -213,7 +219,14 @@ export function NotificationCenter({ status }: { status: AppStatus }) {
                     </span>
                   </label>
                 ))}
-                <button className="row link" onClick={test} disabled={busy}><span>أرسل إشعار تجريبي</span><b>›</b></button>
+                <button className="row link" onClick={() => void test()} disabled={busy}><span>أرسل إشعار تجريبي</span><b>›</b></button>
+                <button className="row link" onClick={() => void test(30)} disabled={busy}>
+                  <span>
+                    تجربة والتطبيق مسكّر
+                    <small>اضغط وسكّر التطبيق، يوصلك بعد 30 ثانية</small>
+                  </span>
+                  <b>›</b>
+                </button>
               </>
             )}
           </>

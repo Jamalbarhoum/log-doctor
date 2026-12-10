@@ -374,8 +374,8 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 
 /* Notification center */
-.row.toggle > span:first-child { display: flex; flex-direction: column; gap: 2px; }
-.row.toggle small { font-size: 12px; color: var(--muted); font-weight: 400; }
+.row.toggle > span:first-child, .row.link > span:first-child { display: flex; flex-direction: column; gap: 2px; text-align: start; }
+.row.toggle small, .row.link small { font-size: 12px; color: var(--muted); font-weight: 400; }
 .row:disabled { opacity: .6; }
 .pad-x { padding: 0 14px 12px; margin-top: 0; }
 .group-foot { margin: -4px 4px 14px; font-size: 12px; color: var(--muted); }

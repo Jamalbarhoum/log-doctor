@@ -61,6 +61,7 @@ export interface CheckResult {
   healthy: boolean;
   reason?: string;
   baseline?: boolean;
+  subscribers: number;
 }
 
 /**
@@ -133,5 +134,5 @@ export async function runCheck(): Promise<CheckResult> {
   await mutate((s) => {
     s.alerts = state;
   });
-  return { issues: active.length, newAlerts: firstRun ? 0 : fresh.length, delivered, healthy: h.ok, reason: h.reason, baseline: firstRun || undefined };
+  return { issues: active.length, newAlerts: firstRun ? 0 : fresh.length, delivered, healthy: h.ok, reason: h.reason, baseline: firstRun || undefined, subscribers: subs.length };
 }

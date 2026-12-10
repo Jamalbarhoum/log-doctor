@@ -33,6 +33,9 @@ async function health(scanError?: string): Promise<{ ok: boolean; reason?: strin
 const link = (id?: string) => (id ? `/?task=${encodeURIComponent(id)}` : "/");
 
 function issueMessage(t: Task): PushMessage {
+  if (t.id === "drill") {
+    return { title: `مشكلة حرجة — ${config.host} (تجربة)`, body: t.title, url: "/", tag: "drill", urgent: true };
+  }
   const sev = SEVERITY_META[t.severity].label;
   return {
     title: `${t.regressed ? "رجعت: " : ""}مشكلة ${sev} — ${config.host}`,
@@ -68,7 +71,7 @@ export interface CheckResult {
  * One scheduled check: scan Grafana, alert subscribers about new or returning problems that
  * match their severities, and alert when the server stops / comes back.
  */
-export async function runCheck(): Promise<CheckResult> {
+export async function runCheck(opts: { simulate?: boolean } = {}): Promise<CheckResult> {
   const store = await scan();
   const before = (await getStore()).alerts;
   const state: AlertState = before ? structuredClone(before) : { notified: {}, downCount: 0 };
@@ -86,9 +89,21 @@ export async function runCheck(): Promise<CheckResult> {
   // Forget tasks that are gone so the map doesn't grow forever.
   for (const id of Object.keys(state.notified)) if (!store.tasks[id]) delete state.notified[id];
 
+  // Drill: one made-up critical problem goes through the exact same alert path, but is never stored.
+  if (opts.simulate) {
+    const drill = {
+      id: "drill",
+      severity: "critical",
+      regressed: false,
+      title: "تجربة تنبيه: 500 POST /v1/appointments — مشكلة حرجة وهمية للاختبار",
+      count: 42,
+    } as Task;
+    fresh.push(drill);
+  }
+
   let delivered = 0;
   // The very first check only records what already exists, so nobody gets a flood of old problems.
-  if (!firstRun && fresh.length) {
+  if ((!firstRun || opts.simulate) && fresh.length) {
     for (const sub of subs) {
       const mine = fresh.filter((t) => sub.prefs.severities.includes(t.severity));
       if (!mine.length) continue;

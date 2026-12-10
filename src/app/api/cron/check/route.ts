@@ -18,7 +18,7 @@ async function handle(req: NextRequest) {
   if (!config.cronSecret) return Response.json({ error: "CRON_SECRET is not set" }, { status: 503 });
   if (!authorized(req)) return Response.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    return Response.json(await runCheck());
+    return Response.json(await runCheck({ simulate: req.nextUrl.searchParams.get("simulate") === "1" }));
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

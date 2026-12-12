@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { config } from "./config";
 import type { Issue, ScanInfo, Store, Task } from "./types";
 
@@ -9,6 +11,8 @@ let queue: Promise<unknown> = Promise.resolve();
 const REDIS_KEY = "log-doctor:store";
 /** Tiny key holding the last scan time, so a throttled scan costs one small read instead of the whole store. */
 const LAST_SCAN_KEY = "log-doctor:last-scan";
+/** Changes on every write; lets each server instance reuse its in-memory copy until someone else writes. */
+const REV_KEY = "log-doctor:rev";
 /** Tasks not seen for this long are dropped, unless someone is working on them or chose to ignore them. */
 const PRUNE_AFTER_MS = 7 * 24 * 60 * 60_000;
 
@@ -29,11 +33,26 @@ async function redis(cmd: string[]): Promise<unknown> {
 
 const useRedis = () => Boolean(config.redisUrl && config.redisToken);
 
+/** Gzipped + base64 store: log samples compress ~10×, and every byte counts against Upstash bandwidth. */
+const pack = (store: Store) => "gz:" + gzipSync(JSON.stringify(store)).toString("base64");
+const unpack = (raw: string): Store =>
+  JSON.parse(raw.startsWith("gz:") ? gunzipSync(Buffer.from(raw.slice(3), "base64")).toString("utf8") : raw) as Store;
+
+/**
+ * Last store this instance read or wrote, tagged with its revision. A read first asks Redis for the tiny
+ * revision key and only downloads the whole store when another instance has written since.
+ */
+let cache: { rev: string; json: string } | null = null;
+
 async function read(): Promise<Store> {
   if (useRedis()) {
     // Let Redis errors surface: treating them as "empty" would overwrite every task on the next write.
-    const raw = (await redis(["GET", REDIS_KEY])) as string | null;
-    return raw ? (JSON.parse(raw) as Store) : { tasks: {} };
+    const rev = (await redis(["GET", REV_KEY])) as string | null;
+    if (cache && rev && cache.rev === rev) return JSON.parse(cache.json) as Store;
+    const [raw, freshRev] = (await redis(["MGET", REDIS_KEY, REV_KEY])) as [string | null, string | null];
+    const store = raw ? unpack(raw) : { tasks: {} };
+    cache = freshRev ? { rev: freshRev, json: JSON.stringify(store) } : null;
+    return store;
   }
   try {
     return JSON.parse(await fs.readFile(FILE, "utf8")) as Store;
@@ -44,7 +63,9 @@ async function read(): Promise<Store> {
 
 async function write(store: Store): Promise<void> {
   if (useRedis()) {
-    await redis(["SET", REDIS_KEY, JSON.stringify(store)]);
+    const rev = randomUUID();
+    await redis(["MSET", REDIS_KEY, pack(store), REV_KEY, rev]);
+    cache = { rev, json: JSON.stringify(store) };
     return;
   }
   await fs.mkdir(config.dataDir, { recursive: true });

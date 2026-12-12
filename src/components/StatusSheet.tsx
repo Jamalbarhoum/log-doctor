@@ -25,6 +25,15 @@ export interface AppStatus {
   serverDown: { since: number | null; reason: string | null } | null;
   github: string | null;
   repoName: string;
+  bandwidth: { used: number; limit: number } | null;
+}
+
+/** Redis traffic this month, as "1.2 / 10 GB"; scans slow down past 60% and 85%. */
+function usage(b: { used: number; limit: number }) {
+  const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1);
+  const share = b.used / b.limit;
+  const note = share >= 0.85 ? " — الفحص كل 15 دقيقة" : share >= 0.6 ? " — الفحص كل 5 دقايق" : "";
+  return `${gb(b.used)} / ${gb(b.limit)} GB${note}`;
 }
 
 interface Props {
@@ -125,6 +134,7 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
             <div className="row"><span>آخر فحص</span><b>{ago(scan?.at)}</b></div>
             <div className="row"><span>أسطر مقروءة</span><b>{(scan?.linesRead ?? 0).toLocaleString("en-US")}</b></div>
             <div className="row"><span>النافذة الزمنية</span><b>{status.window}</b></div>
+            {status.bandwidth && <div className="row"><span>استهلاك التخزين هذا الشهر</span><b>{usage(status.bandwidth)}</b></div>}
             {scan?.query && <div className="row stack"><span>الاستعلام</span><code>{scan.query}</code></div>}
           </div>
 

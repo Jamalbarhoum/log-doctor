@@ -2,13 +2,22 @@ import { analyze } from "./analyzer";
 import { config } from "./config";
 import { demoLogs } from "./demo";
 import { fetchLogs } from "./grafana";
-import { applyScan, getStore, lastScanAt, markScanned, mutate } from "./store";
+import { applyScan, BANDWIDTH_LIMIT, getStore, markScanned, mutate, scanGate } from "./store";
 import type { ScanInfo, Store } from "./types";
 
 let running: Promise<Store> | null = null;
 
-/** Every open screen asks for a scan; within this gap they all get the stored result instead of a new scan and write. */
-const MIN_GAP_MS = 55_000;
+/**
+ * Every open screen asks for a scan; within this gap they all get the stored result instead of a new scan
+ * and write. The gap widens as the month's Redis traffic nears the plan limit, so the database is never
+ * suspended again: past 60% scans run every 5 minutes (the scheduled check's pace), past 85% every 15.
+ */
+export function scanGap(used: number): number {
+  const share = used / BANDWIDTH_LIMIT;
+  if (share >= 0.85) return 15 * 60_000;
+  if (share >= 0.6) return 5 * 60_000 - 5_000;
+  return 55_000;
+}
 
 async function doScan(): Promise<Store> {
   const demo = !config.grafanaToken;
@@ -51,8 +60,8 @@ async function doScan(): Promise<Store> {
 /** Runs one scan; concurrent callers share the scan already in flight. */
 export function scan(): Promise<Store> {
   running ??= (async () => {
-    const last = await lastScanAt();
-    return Date.now() - last < MIN_GAP_MS ? getStore() : doScan();
+    const { last, used } = await scanGate();
+    return Date.now() - last < scanGap(used) ? getStore() : doScan();
   })().finally(() => {
     running = null;
   });

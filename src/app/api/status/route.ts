@@ -3,7 +3,7 @@ import { config, grafanaDashboardLink } from "@/lib/config";
 import { canCheckMembership } from "@/lib/grafana";
 import { githubEnabled } from "@/lib/github";
 import { pushEnabled } from "@/lib/push";
-import { getStore } from "@/lib/store";
+import { BANDWIDTH_LIMIT, bandwidthUsed, getStore } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -27,5 +27,8 @@ export async function GET() {
     serverDown: alerts?.downNotified ? { since: alerts.downSince ?? null, reason: alerts.downReason ?? null } : null,
     github: githubEnabled() ? config.githubRepo : null,
     repoName: config.githubRepo,
+    bandwidth: await bandwidthUsed()
+      .then((used) => (used === null ? null : { used, limit: BANDWIDTH_LIMIT }))
+      .catch(() => null),
   });
 }

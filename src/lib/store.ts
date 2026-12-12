@@ -16,11 +16,23 @@ const REV_KEY = "log-doctor:rev";
 /** Tasks not seen for this long are dropped, unless someone is working on them or chose to ignore them. */
 const PRUNE_AFTER_MS = 7 * 24 * 60 * 60_000;
 
+/**
+ * Upstash's free plan suspends the database once a month's traffic passes 10 GB. Every request's
+ * bytes are tallied here and flushed into a per-month counter, so scans can slow down well before that.
+ */
+const GB = 1024 ** 3;
+export const BANDWIDTH_LIMIT = (Number(process.env.REDIS_BANDWIDTH_GB) || 10) * GB;
+/** Rough per-request HTTP overhead that Upstash also counts. */
+const REQUEST_OVERHEAD = 400;
+let pendingBytes = 0;
+const bandwidthKey = () => `log-doctor:bw:${new Date().toISOString().slice(0, 7)}`;
+
 async function redis(cmd: string[]): Promise<unknown> {
+  const body = JSON.stringify(cmd);
   const res = await fetch(config.redisUrl, {
     method: "POST",
     headers: { Authorization: `Bearer ${config.redisToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify(cmd),
+    body,
     cache: "no-store",
   });
   if (!res.ok) {
@@ -28,7 +40,9 @@ async function redis(cmd: string[]): Promise<unknown> {
     const reason = (await res.text().catch(() => "")).slice(0, 300);
     throw new Error(`Redis ${res.status}${reason ? `: ${reason}` : ""}`);
   }
-  return ((await res.json()) as { result: unknown }).result;
+  const text = await res.text();
+  pendingBytes += body.length + text.length + REQUEST_OVERHEAD;
+  return (JSON.parse(text) as { result: unknown }).result;
 }
 
 const useRedis = () => Boolean(config.redisUrl && config.redisToken);
@@ -91,13 +105,32 @@ export async function getStore(): Promise<Store> {
   return read();
 }
 
-export async function lastScanAt(): Promise<number> {
-  if (useRedis()) return Number(await redis(["GET", LAST_SCAN_KEY])) || 0;
-  return (await getStore()).lastScan?.at ?? 0;
+/** Last scan time and this month's Redis traffic, in one tiny read. */
+export async function scanGate(): Promise<{ last: number; used: number }> {
+  if (!useRedis()) return { last: (await getStore()).lastScan?.at ?? 0, used: 0 };
+  const [last, used] = (await redis(["MGET", LAST_SCAN_KEY, bandwidthKey()])) as [string | null, string | null];
+  return { last: Number(last) || 0, used: Number(used) || 0 };
 }
 
 export async function markScanned(at: number): Promise<void> {
-  if (useRedis()) await redis(["SET", LAST_SCAN_KEY, String(at)]);
+  if (!useRedis()) return;
+  await redis(["SET", LAST_SCAN_KEY, String(at)]);
+  await flushBandwidth();
+}
+
+/** Adds this instance's unreported traffic to the month's counter (kept 40 days, then it expires). */
+export async function flushBandwidth(): Promise<void> {
+  if (!useRedis() || pendingBytes <= 0) return;
+  const bytes = pendingBytes + 2 * REQUEST_OVERHEAD;
+  pendingBytes = 0;
+  const key = bandwidthKey();
+  const total = Number(await redis(["INCRBY", key, String(bytes)]));
+  if (total === bytes) await redis(["EXPIRE", key, String(40 * 24 * 3600)]);
+}
+
+export async function bandwidthUsed(): Promise<number | null> {
+  if (!useRedis()) return null;
+  return Number(await redis(["GET", bandwidthKey()])) || 0;
 }
 
 export async function getTask(id: string): Promise<Task | undefined> {

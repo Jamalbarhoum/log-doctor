@@ -17,7 +17,7 @@ type Status = AppStatus;
 
 type StatusFilter = "active" | "all" | "resolved" | "ignored";
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 60_000;
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 const STATUS_TABS: { key: StatusFilter; label: string }[] = [
   { key: "active", label: "المفتوحة" },
@@ -62,7 +62,12 @@ export function Dashboard() {
     setScanning(true);
     try {
       const res = await fetch("/api/scan", { method: "POST" });
-      const next = (await res.json()) as Store;
+      const body = (await res.json().catch(() => ({}))) as Store & { error?: string };
+      if (!res.ok || !body.tasks) {
+        setToast(res.status === 503 ? "تعذّر التحديث: قاعدة التخزين وصلت حدّها" : "تعذّر التحديث");
+        return;
+      }
+      const next = body;
       const ids = Object.keys(next.tasks);
       if (known.current) {
         const added = ids.filter((id) => !known.current!.has(id));
@@ -84,8 +89,18 @@ export function Dashboard() {
 
   useEffect(() => {
     if (!auto) return;
-    const t = setInterval(() => void runScan(), REFRESH_MS);
-    return () => clearInterval(t);
+    // A hidden tab or a backgrounded app polls nothing; coming back refreshes once.
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void runScan();
+    }, REFRESH_MS);
+    const onShow = () => {
+      if (document.visibilityState === "visible") void runScan();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [auto, runScan]);
 
   useEffect(() => {

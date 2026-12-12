@@ -7,6 +7,10 @@ const FILE = path.join(config.dataDir, "store.json");
 let queue: Promise<unknown> = Promise.resolve();
 
 const REDIS_KEY = "log-doctor:store";
+/** Tiny key holding the last scan time, so a throttled scan costs one small read instead of the whole store. */
+const LAST_SCAN_KEY = "log-doctor:last-scan";
+/** Tasks not seen for this long are dropped, unless someone is working on them or chose to ignore them. */
+const PRUNE_AFTER_MS = 7 * 24 * 60 * 60_000;
 
 async function redis(cmd: string[]): Promise<unknown> {
   const res = await fetch(config.redisUrl, {
@@ -15,7 +19,11 @@ async function redis(cmd: string[]): Promise<unknown> {
     body: JSON.stringify(cmd),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`Redis ${res.status}`);
+  if (!res.ok) {
+    // Upstash puts the reason (quota, size limit, permissions) in the body; it never echoes the token.
+    const reason = (await res.text().catch(() => "")).slice(0, 300);
+    throw new Error(`Redis ${res.status}${reason ? `: ${reason}` : ""}`);
+  }
   return ((await res.json()) as { result: unknown }).result;
 }
 
@@ -62,6 +70,15 @@ export async function getStore(): Promise<Store> {
   return read();
 }
 
+export async function lastScanAt(): Promise<number> {
+  if (useRedis()) return Number(await redis(["GET", LAST_SCAN_KEY])) || 0;
+  return (await getStore()).lastScan?.at ?? 0;
+}
+
+export async function markScanned(at: number): Promise<void> {
+  if (useRedis()) await redis(["SET", LAST_SCAN_KEY, String(at)]);
+}
+
 export async function getTask(id: string): Promise<Task | undefined> {
   return (await getStore()).tasks[id];
 }
@@ -103,6 +120,14 @@ export function applyScan(issues: Issue[], info: ScanInfo): Promise<Store> {
       if (!seen.has(t.id)) {
         t.count = 0;
         t.timeline = t.timeline.map(() => 0);
+      }
+    }
+    for (const t of Object.values(store.tasks)) {
+      const kept = t.status === "in_progress" || t.status === "ignored" || t.githubIssue;
+      if (!kept && !seen.has(t.id) && now - t.lastSeen > PRUNE_AFTER_MS) delete store.tasks[t.id];
+      // Tasks stored before samples were capped still carry 5 × 4000 characters.
+      else if (t.samples.length > 3 || t.samples.some((s) => s.length > 2000)) {
+        t.samples = t.samples.slice(0, 3).map((s) => s.slice(0, 2000));
       }
     }
     store.lastScan = info;

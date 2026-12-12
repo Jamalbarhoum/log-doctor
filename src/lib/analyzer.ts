@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import type { Category, Issue, LogLine, ParsedLine, Severity } from "./types";
 
 const TIMELINE_BUCKETS = 24;
-const MAX_SAMPLES = 5;
+const MAX_SAMPLES = 3;
+const SAMPLE_CHARS = 2000;
 
 type Json = Record<string, unknown>;
 
@@ -196,7 +197,7 @@ export function analyze(lines: LogLine[], windowMs: number): { issues: Issue[]; 
     const samples: string[] = [];
     for (const i of items) {
       if (samples.length >= MAX_SAMPLES) break;
-      if (!samples.includes(i.raw)) samples.push(i.raw.slice(0, 4000));
+      if (!samples.includes(i.raw)) samples.push(i.raw.slice(0, SAMPLE_CHARS));
     }
     issues.push({
       fingerprint: createHash("sha1").update(key).digest("hex").slice(0, 12),

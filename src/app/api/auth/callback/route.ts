@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   SESSION_COOKIE,
   STATE_COOKIE,
-  allowedDomains,
+  isAllowedEmail,
   cookieOptions,
   googleClientId,
   googleClientSecret,
@@ -14,7 +14,6 @@ import {
   NATIVE_NEXT,
   NATIVE_SCHEME,
 } from "@/lib/auth";
-import { grafanaMembership } from "@/lib/grafana";
 import { appOrigin } from "../origin";
 
 interface IdToken {
@@ -79,11 +78,10 @@ export async function GET(req: NextRequest) {
 
   const email = claims.email?.toLowerCase();
   if (!email || claims.email_verified !== true) return fail(req, "unverified", undefined, next);
-  if (!allowedDomains().includes(email.split("@")[1] ?? "")) return fail(req, "domain", email, next);
-
-  const membership = await grafanaMembership(email);
-  if (membership.result === "not_member") return fail(req, "not_member", email, next);
-  if (membership.result === "unknown" && membership.reason) console.warn(`[auth] membership unknown for ${email}: ${membership.reason}`);
+  if (!isAllowedEmail(email)) {
+    console.warn(`[auth] refused sign-in for ${email}: not on the allow-list`);
+    return fail(req, "not_allowed", email, next);
+  }
 
   const res = NextResponse.redirect(new URL(next || "/", appOrigin(req)));
   res.cookies.set(STATE_COOKIE, "", { path: "/", maxAge: 0 });

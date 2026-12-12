@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { NATIVE_NEXT, STATE_COOKIE, allowedDomains, cookieOptions, googleClientId, googleEnabled, safeNext, signValue } from "@/lib/auth";
+import { NATIVE_NEXT, STATE_COOKIE, allowedEmails, cookieOptions, googleClientId, googleEnabled, safeNext, signValue } from "@/lib/auth";
 import { appOrigin } from "../origin";
 
 /** Starts Google sign-in: remembers a random state + destination, then redirects to Google. */
@@ -16,8 +16,9 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("scope", "openid email profile");
   url.searchParams.set("state", state);
   url.searchParams.set("prompt", "select_account");
-  const domains = allowedDomains();
-  if (domains.length === 1) url.searchParams.set("hd", domains[0]); // pre-filters the account picker
+  // Pre-filter the account picker when every allowed account shares one Google Workspace domain.
+  const domains = [...new Set(allowedEmails().map((e) => e.split("@")[1]))];
+  if (domains.length === 1) url.searchParams.set("hd", domains[0]);
 
   const res = NextResponse.redirect(url);
   res.cookies.set(STATE_COOKIE, await signValue(JSON.stringify({ state, next })), cookieOptions(600));

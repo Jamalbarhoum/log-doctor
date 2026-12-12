@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, hasSecrets, sessionToken, verifySession } from "@/lib/auth";
 
 /**
- * Every page and API route needs a session (Google or access code). Demo mode with no secrets
+ * Every page and API route needs a Google session from an allow-listed email. Demo mode with no secrets
  * and no sign-in method stays open; once real keys exist the app refuses to run unprotected.
  */
 export async function proxy(req: NextRequest) {

@@ -1,13 +1,13 @@
 /**
  * Signed session cookies shared by proxy.ts and the auth routes. Web Crypto only, so it
- * runs in any runtime. Two ways in: Google (checked against Grafana) or the ACCESS_CODE fallback.
+ * runs in any runtime. The only way in is Google, and only for the emails on the allow-list.
  */
 export const SESSION_COOKIE = "ld_session";
 export const STATE_COOKIE = "ld_oauth";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 14; // 14 days
 
 export interface Session {
-  via: "google" | "code";
+  via: "google";
   email?: string;
   name?: string;
   picture?: string;
@@ -16,16 +16,26 @@ export interface Session {
 
 const env = (k: string) => (process.env[k] ?? "").trim();
 
-export const accessCode = () => env("ACCESS_CODE");
 export const googleClientId = () => env("GOOGLE_CLIENT_ID");
 export const googleClientSecret = () => env("GOOGLE_CLIENT_SECRET");
 export const googleEnabled = () => Boolean(googleClientId() && googleClientSecret());
-/** Comma-separated email domains allowed to sign in with Google. */
-export const allowedDomains = () =>
-  (env("ALLOWED_EMAIL_DOMAINS") || "cleanlife.sa").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+/** The only accounts that may sign in. ALLOWED_EMAILS (comma-separated) replaces this list when set. */
+const DEFAULT_ALLOWED_EMAILS = [
+  "mohammedsaeed@cleanlife.sa",
+  "jbarhoum@cleanlife.sa",
+  "asaeed@cleanlife.sa",
+  "abubakr.it@cleanlife.sa",
+  "aliomar@cleanlife.sa",
+];
+export const allowedEmails = (): string[] => {
+  const custom = env("ALLOWED_EMAILS").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return custom.length ? custom : DEFAULT_ALLOWED_EMAILS;
+};
+export const isAllowedEmail = (email: string | undefined | null) =>
+  Boolean(email) && allowedEmails().includes(email!.trim().toLowerCase());
 
 export function authEnabled(): boolean {
-  return googleEnabled() || Boolean(accessCode());
+  return googleEnabled();
 }
 
 /** True when real credentials are configured, so the app must not run unprotected. */
@@ -34,7 +44,7 @@ export function hasSecrets(): boolean {
 }
 
 function secret(): string {
-  return env("AUTH_SECRET") || googleClientSecret() || accessCode();
+  return env("AUTH_SECRET") || googleClientSecret();
 }
 
 const enc = new TextEncoder();
@@ -74,8 +84,8 @@ export async function verifySession(token: string | undefined): Promise<Session 
   try {
     const s = JSON.parse(new TextDecoder().decode(fromB64url(body))) as Session;
     if (s.exp < Date.now() / 1000) return null;
-    if (s.via === "google" && !googleEnabled()) return null;
-    if (s.via === "code" && !accessCode()) return null;
+    // Old access-code sessions, and anyone taken off the allow-list, are signed out on their next request.
+    if (s.via !== "google" || !googleEnabled() || !isAllowedEmail(s.email)) return null;
     return s;
   } catch {
     return null;

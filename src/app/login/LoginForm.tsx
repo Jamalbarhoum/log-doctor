@@ -5,17 +5,13 @@ import { haptic } from "@/components/usePwa";
 
 interface Props {
   google: boolean;
-  code: boolean;
-  domain: string;
   misconfigured: boolean;
 }
 
-function errorText(error: string, email: string, domain: string): string {
+function errorText(error: string, email: string): string {
   switch (error) {
-    case "not_member":
-      return `الحساب ${email} مو عضو في Grafana (منظمة Booking API). اطلب من مسؤول Grafana يضيفك.`;
-    case "domain":
-      return `سجّل بإيميل الشركة (@${domain}). الحساب ${email} غير مسموح.`;
+    case "not_allowed":
+      return `الحساب ${email} غير مصرّح له بالدخول. التطبيق مقفول على حسابات محددة فقط.`;
     case "unverified":
       return "إيميل Google هذا غير موثّق.";
     case "cancelled":
@@ -42,57 +38,32 @@ function GoogleMark() {
   );
 }
 
-export function LoginForm({ google, code: codeEnabled, domain, misconfigured }: Props) {
-  const [code, setCode] = useState("");
+export function LoginForm({ google, misconfigured }: Props) {
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [going, setGoing] = useState(false);
   const [shake, setShake] = useState(0);
-  const [showCode, setShowCode] = useState(!google);
   const [next, setNext] = useState("/");
 
   useEffect(() => {
     const p = new URLSearchParams(location.search);
     const n = p.get("next");
     if (n && n.startsWith("/") && !n.startsWith("//")) setNext(n);
-    const e = errorText(p.get("error") ?? "", p.get("email") ?? "", domain);
+    const e = errorText(p.get("error") ?? "", p.get("email") ?? "");
     if (e) {
       setError(e);
       setShake(1);
     }
-  }, [domain]);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    const res = await fetch("/api/auth/code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
-    });
-    if (res.ok) {
-      haptic(20);
-      location.replace(next);
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    setError(data.error ?? "تعذّر الدخول");
-    setShake((n) => n + 1);
-    haptic(60);
-    setBusy(false);
-  }
+  }, []);
 
   return (
     <main className="login">
-      <form className="login-card rise" onSubmit={submit} key={shake} data-shake={shake > 0 || undefined}>
+      <div className="login-card rise" key={shake} data-shake={shake > 0 || undefined}>
         <h1>Log Doctor</h1>
         <p>مراقبة لوجز booking-prod</p>
 
         {misconfigured && (
           <div className="login-error">
-            الخادم فيه مفاتيح حقيقية لكن ما فيه طريقة دخول. أضف <code>GOOGLE_CLIENT_ID</code> و<code>GOOGLE_CLIENT_SECRET</code> أو{" "}
-            <code>ACCESS_CODE</code> في إعدادات البيئة.
+            الدخول بـ Google غير مفعّل. أضف <code>GOOGLE_CLIENT_ID</code> و<code>GOOGLE_CLIENT_SECRET</code> في إعدادات البيئة.
           </div>
         )}
 
@@ -106,34 +77,12 @@ export function LoginForm({ google, code: codeEnabled, domain, misconfigured }: 
               {going ? <span className="spin dark" /> : <GoogleMark />}
               سجّل دخول بـ Google
             </a>
-            <div className="login-hint">بإيميل الشركة @{domain}، ولازم يكون عندك حساب في Grafana</div>
+            <div className="login-hint">الدخول متاح لحسابات الفريق المعتمدة فقط</div>
           </>
         )}
 
         {error && <div className="login-error">{error}</div>}
-
-        {codeEnabled && google && !showCode && (
-          <button type="button" className="login-alt" onClick={() => setShowCode(true)}>الدخول برمز بدلاً من ذلك</button>
-        )}
-
-        {codeEnabled && showCode && (
-          <div className={google ? "login-code" : ""}>
-            {google && <div className="login-or"><span>أو</span></div>}
-            <input
-              className="login-input"
-              type="password"
-              autoComplete="current-password"
-              placeholder="رمز الدخول"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              autoFocus={!google}
-            />
-            <button className="btn primary login-btn" disabled={busy || !code}>
-              {busy ? <span className="spin" /> : null} دخول
-            </button>
-          </div>
-        )}
-      </form>
+      </div>
     </main>
   );
 }

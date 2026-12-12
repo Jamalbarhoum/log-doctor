@@ -366,14 +366,26 @@ export function Dashboard() {
           onChanged={onChanged}
         />
       )}
-      <nav className="bottom-nav">
+      <nav
+        className="bottom-nav"
+        style={{ "--n": NAV.length + 1, "--i": sheet ? NAV.length : Math.max(0, NAV.findIndex((n) => n.key === stat)) } as React.CSSProperties}
+      >
+        <span className="nav-ind" aria-hidden />
         {NAV.map((n) => (
-          <button key={n.key} className={stat === n.key && !sheet ? "on" : ""} onClick={() => { haptic(8); setStat(n.key); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-            {n.label}
-            {n.badge ? <i>{n.badge}</i> : null}
+          <button
+            key={n.key}
+            className={stat === n.key && !sheet ? "on" : ""}
+            aria-current={stat === n.key && !sheet ? "page" : undefined}
+            onClick={() => { haptic(8); setStat(n.key); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          >
+            <span className="nav-label">{n.label}</span>
+            {n.badge ? <i key={n.badge}>{n.badge}</i> : null}
           </button>
         ))}
-        <button className={sheet ? "on" : ""} onClick={() => { haptic(8); setSheet(true); }}>الحالة</button>
+        <button className={sheet ? "on" : ""} aria-current={sheet ? "page" : undefined} onClick={() => { haptic(8); setSheet(true); }}>
+          <span className="nav-label">الحالة</span>
+          {status?.serverDown ? <i className="dot-alert" /> : null}
+        </button>
       </nav>
 
       {sheet && status && (

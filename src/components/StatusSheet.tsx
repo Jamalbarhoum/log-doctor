@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-interface Me { via: "google" | "code"; email: string | null; name: string | null; picture: string | null }
+interface Me { via: "google"; email: string | null; name: string | null; picture: string | null }
 import type { ScanInfo } from "@/lib/types";
 import { ago } from "./format";
 import { NotificationCenter } from "./NotificationCenter";
@@ -18,7 +18,6 @@ export interface AppStatus {
   persistent: boolean;
   protected: boolean;
   google: boolean;
-  membership: boolean | null;
   push: boolean;
   cron: boolean;
   lastCheck: number | null;
@@ -26,14 +25,7 @@ export interface AppStatus {
   github: string | null;
   repoName: string;
   bandwidth: { used: number; limit: number } | null;
-}
-
-/** Redis traffic this month, as "1.2 / 10 GB"; scans slow down past 60% and 85%. */
-function usage(b: { used: number; limit: number }) {
-  const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1);
-  const share = b.used / b.limit;
-  const note = share >= 0.85 ? " — الفحص كل 15 دقيقة" : share >= 0.6 ? " — الفحص كل 5 دقايق" : "";
-  return `${gb(b.used)} / ${gb(b.limit)} GB${note}`;
+  allowedCount: number;
 }
 
 interface Props {
@@ -45,6 +37,25 @@ interface Props {
   onClose: () => void;
 }
 
+const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1);
+
+/** Redis traffic this month as a meter; scans slow down past 60% and 85% so the plan is never suspended. */
+function Usage({ used, limit }: { used: number; limit: number }) {
+  const share = Math.min(1, used / limit);
+  const level = share >= 0.85 ? "bad" : share >= 0.6 ? "warn" : "ok";
+  const note = level === "bad" ? "الفحص صار كل 15 دقيقة لحماية الحد" : level === "warn" ? "الفحص صار كل 5 دقايق لحماية الحد" : "ضمن الحد المجاني بأمان";
+  return (
+    <div className="meter">
+      <div className="meter-top">
+        <span>استهلاك التخزين هذا الشهر</span>
+        <b>{gb(used)} <small>/ {gb(limit)} GB</small></b>
+      </div>
+      <div className={`meter-track ${level}`}><i style={{ width: `${Math.max(2, share * 100)}%` }} /></div>
+      <small className="meter-note">{note}</small>
+    </div>
+  );
+}
+
 function Row({ ok, title, good, bad }: { ok: boolean; title: string; good: string; bad: string }) {
   return (
     <div className="srow">
@@ -52,7 +63,7 @@ function Row({ ok, title, good, bad }: { ok: boolean; title: string; good: strin
         <b>{title}</b>
         <span>{ok ? good : bad}</span>
       </div>
-      <em className={ok ? "ok" : "warn"}>{ok ? "مفعّل" : "غير مفعّل"}</em>
+      <em className={`pill ${ok ? "ok" : "warn"}`}><i />{ok ? "متصل" : "غير مفعّل"}</em>
     </div>
   );
 }
@@ -75,6 +86,9 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
 
+  const down = Boolean(status.serverDown);
+  const scanError = Boolean(scan?.error);
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
     location.replace("/login");
@@ -91,33 +105,47 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
             <button className="close" onClick={close}>إغلاق</button>
           </div>
         </div>
-        <div className="drawer-body">
+        <div className="drawer-body status-body">
           {me && (
-            <div className="group me-card">
+            <div className="profile">
               {me.picture ? <img src={me.picture} alt="" referrerPolicy="no-referrer" /> : <span className="me-av">{(me.name ?? me.email ?? "؟").slice(0, 1)}</span>}
               <div>
-                <b>{me.name ?? (me.via === "code" ? "دخول بالرمز" : me.email)}</b>
-                <span>{me.via === "google" ? me.email : "جلسة بالرمز المشترك"}</span>
+                <b>{me.name ?? me.email?.split("@")[0]}</b>
+                <span>{me.email}</span>
               </div>
+              <em className="pill ok"><i />مصرّح</em>
             </div>
           )}
+
+          <section className={`health ${down ? "down" : scanError ? "warn" : ""}`}>
+            <div className="health-head">
+              <span className="pulse" />
+              <div>
+                <b>{down ? "السيرفر متوقف" : scanError ? "الفحص متعثّر" : "كل شي يشتغل"}</b>
+                <span>{down ? status.serverDown?.reason ?? "ما في استجابة من booking-prod" : scanError ? scan?.error : `مراقبة ${status.host} مباشرة`}</span>
+              </div>
+            </div>
+            <div className="tiles">
+              <div><small>آخر فحص</small><b>{ago(scan?.at)}</b></div>
+              <div><small>مشاكل في النافذة</small><b>{(scan?.issues ?? 0).toLocaleString("en-US")}</b></div>
+              <div><small>أسطر مقروءة</small><b>{(scan?.linesRead ?? 0).toLocaleString("en-US")}</b></div>
+            </div>
+            {status.bandwidth && <Usage used={status.bandwidth.used} limit={status.bandwidth.limit} />}
+          </section>
 
           <h4 className="group-title">الاتصالات</h4>
           <div className="group">
             <Row ok={status.grafana} title="Grafana" good={`يقرأ لوجز ${status.host}`} bad="وضع تجريبي، يحتاج GRAFANA_TOKEN" />
             <Row ok={status.ai} title="تحليل Claude" good="زر «حلّل واقترح الحل» جاهز" bad="يحتاج ANTHROPIC_API_KEY" />
-            <Row ok={Boolean(status.repo)} title="الإصلاح التلقائي" good={`يفتح PR على ${status.baseBranch}`} bad="متاح على النسخة المحلية فقط" />
             <Row ok={Boolean(status.github)} title="GitHub" good={`يفتح Issues في ${status.github}`} bad="يحتاج GITHUB_TOKEN" />
-            <Row ok={status.persistent} title="حفظ التاسكات" good="الحالات محفوظة بشكل دائم" bad="مؤقت، أضف Upstash Redis" />
-            {status.google && (
-              <Row
-                ok={status.membership === true}
-                title="فحص عضوية Grafana"
-                good="كل دخول يتأكد إن الشخص عضو في Grafana"
-                bad={status.membership === null ? "يحتاج GRAFANA_TOKEN، حالياً أي إيميل من الشركة يدخل" : "التوكن ما يقدر يقرأ الأعضاء، حالياً أي إيميل من الشركة يدخل"}
-              />
-            )}
-            <Row ok={status.protected} title="الحماية" good={status.google ? "الدخول بـ Google" : "الدخول برمز"} bad="مفتوح (الوضع التجريبي فقط)" />
+            <Row ok={status.persistent} title="التخزين" good="الحالات محفوظة بشكل دائم" bad="مؤقت، أضف Upstash Redis" />
+            <Row
+              ok={status.protected}
+              title="الدخول"
+              good={`Google فقط، لـ ${status.allowedCount} حسابات محددة`}
+              bad="مفتوح (الوضع التجريبي فقط)"
+            />
+            {status.repo && <Row ok title="الإصلاح التلقائي" good={`يفتح PR على ${status.baseBranch}`} bad="" />}
           </div>
 
           <NotificationCenter status={status} />
@@ -125,17 +153,22 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
           <h4 className="group-title">التحديث</h4>
           <div className="group">
             <label className="row toggle">
-              <span>تحديث تلقائي كل 30 ثانية</span>
+              <span>
+                تحديث تلقائي
+                <small>كل دقيقة والتطبيق مفتوح، ويتوقف وهو بالخلفية</small>
+              </span>
               <span className="switch">
                 <input type="checkbox" checked={auto} onChange={(e) => onAuto(e.target.checked)} />
                 <span className="track" />
               </span>
             </label>
-            <div className="row"><span>آخر فحص</span><b>{ago(scan?.at)}</b></div>
-            <div className="row"><span>أسطر مقروءة</span><b>{(scan?.linesRead ?? 0).toLocaleString("en-US")}</b></div>
-            <div className="row"><span>النافذة الزمنية</span><b>{status.window}</b></div>
-            {status.bandwidth && <div className="row"><span>استهلاك التخزين هذا الشهر</span><b>{usage(status.bandwidth)}</b></div>}
-            {scan?.query && <div className="row stack"><span>الاستعلام</span><code>{scan.query}</code></div>}
+            <div className="row"><span>النافذة الزمنية</span><b>آخر {status.window}</b></div>
+            {scan?.query && (
+              <details className="row stack query">
+                <summary>استعلام Loki</summary>
+                <code>{scan.query}</code>
+              </details>
+            )}
           </div>
 
           <h4 className="group-title">التطبيق</h4>
@@ -153,9 +186,7 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
           </div>
 
           {status.protected && (
-            <div className="group">
-              <button className="row link danger" onClick={logout}><span>تسجيل الخروج</span></button>
-            </div>
+            <button className="logout" onClick={logout}>تسجيل الخروج</button>
           )}
         </div>
       </aside>

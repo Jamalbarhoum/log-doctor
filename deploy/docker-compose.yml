@@ -1,0 +1,33 @@
+# Runs on the monitoring server in /opt/log-doctor (the deploy workflow copies it there).
+# Caddy from the Observability stack serves it at https://docker-log.cleanlife.tech by
+# proxying to log-doctor:3000 on the observability_default network.
+name: log-doctor
+
+services:
+  app:
+    # Loaded by the deploy workflow (docker load) and tagged :current.
+    image: log-doctor:current
+    restart: unless-stopped
+    env_file:
+      - production.env
+      # Secrets, created once on the server and never synced (see deploy/README.md).
+      - .env
+    volumes:
+      - data:/app/data
+    networks:
+      observability:
+        aliases: [log-doctor]
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  data:
+
+networks:
+  observability:
+    external: true
+    name: observability_default

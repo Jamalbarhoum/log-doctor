@@ -1,0 +1,14 @@
+.git
+.github
+.claude
+.next
+.vercel
+node_modules
+ios
+data
+deploy
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store

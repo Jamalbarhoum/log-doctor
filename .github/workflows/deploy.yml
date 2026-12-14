@@ -1,0 +1,114 @@
+name: Deploy
+
+# Builds the Docker image and runs it on the monitoring server (Observability stack), where
+# Caddy serves it at https://docker-log.cleanlife.tech. See deploy/README.md.
+# Needs the DEPLOY_SSH_KEY secret (a key in root's authorized_keys on the server).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://docker-log.cleanlife.tech
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST || '8.213.87.39' }}
+      PUBLIC_URL: https://docker-log.cleanlife.tech
+      IMAGE: log-doctor:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Type-checks and builds; fails the run before anything reaches the server.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check secrets
+        id: secrets
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [[ -z "$DEPLOY_SSH_KEY" ]]; then
+            echo "::warning::DEPLOY_SSH_KEY is not set, so the image was built but not deployed. See deploy/README.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: SSH setup
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          cp deploy/known_hosts ~/.ssh/known_hosts
+          printf 'Host monitor\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n' "$DEPLOY_HOST" > ~/.ssh/config
+
+      - name: Check the server is ready
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          ssh monitor 'bash -s' <<'SH'
+          set -euo pipefail
+          mkdir -p /opt/log-doctor
+          if [[ ! -f /opt/log-doctor/.env ]]; then
+            echo "::error::/opt/log-doctor/.env is missing on the server: add the secrets first (deploy/README.md)"; exit 1
+          fi
+          for name in AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
+            grep -qE "^$name=.+" /opt/log-doctor/.env || { echo "::error::$name is empty in /opt/log-doctor/.env, so the app would run without sign-in"; exit 1; }
+          done
+          docker network inspect observability_default > /dev/null || { echo "::error::The Observability stack's network is missing"; exit 1; }
+          SH
+
+      - name: Upload image
+        if: steps.secrets.outputs.ready == 'true'
+        run: docker save "$IMAGE" | gzip -1 | ssh monitor 'gunzip | docker load'
+
+      - name: Start
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          rsync -a deploy/docker-compose.yml deploy/production.env monitor:/opt/log-doctor/
+          ssh monitor IMAGE="$IMAGE" 'bash -s' <<'SH'
+          set -euo pipefail
+          cd /opt/log-doctor
+          docker tag "$IMAGE" log-doctor:current
+          docker compose up -d --remove-orphans --wait --wait-timeout 120
+          docker compose ps
+          # Keep the three newest builds for a quick rollback; drop the rest.
+          docker images log-doctor --format '{{.Tag}}' | grep -vx current | tail -n +4 \
+            | xargs -r -I{} docker rmi "log-doctor:{}" > /dev/null || true
+          SH
+
+      - name: Check the public URL
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_URL/login" || echo 000)
+            [[ "$code" == "200" ]] && { echo "$PUBLIC_URL is up"; exit 0; }
+            echo "attempt $i: $code"; sleep 10
+          done
+          echo "::error::$PUBLIC_URL/login did not answer 200 (DNS record, or the Caddy site in the Observability repo?)"
+          exit 1
+
+      - name: Logs
+        if: failure() && steps.secrets.outputs.ready == 'true'
+        run: ssh monitor 'cd /opt/log-doctor && docker compose logs --tail 100' || true

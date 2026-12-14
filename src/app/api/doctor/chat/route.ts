@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { NextRequest } from "next/server";
+import { explainClaudeError } from "@/lib/agent";
 import { chat, type ChatTurn } from "@/lib/doctor-chat";
 import { DOCTOR_WINDOWS } from "@/lib/doctor-search";
 import { allow, badKey, callerEmail, resolveCredential, sameOrigin } from "@/lib/user-creds";
@@ -44,8 +45,7 @@ export async function POST(req: NextRequest) {
         await chat({ turns, window, anthropicKey: ai.token!, grafanaToken: gf.token ?? undefined, githubToken: gh.token, emit, signal: AbortSignal.timeout(110_000) });
       } catch (e) {
         let message = e instanceof Error ? e.message : String(e);
-        if (e instanceof Anthropic.AuthenticationError) message = "مفتاح Claude مرفوض. حدّثه من صفحة الحالة.";
-        else if (e instanceof Anthropic.RateLimitError) message = "Claude مشغول الآن، جرّب بعد لحظات.";
+        if (explainClaudeError(e)) message = explainClaudeError(e)!;
         else if (e instanceof Error && e.name === "TimeoutError") message = "استغرق الفحص وقتًا أطول من المسموح. جرّب سؤالًا أضيق أو مدة أقصر.";
         emit({ t: "error", message });
       } finally {

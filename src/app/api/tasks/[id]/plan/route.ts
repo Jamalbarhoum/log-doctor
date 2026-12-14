@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { NextRequest } from "next/server";
 import { AiUnavailableError, generatePlan } from "@/lib/ai";
+import { explainClaudeError } from "@/lib/agent";
 import { badKey, callerEmail, resolveCredential } from "@/lib/user-creds";
 import { getTask, updateTask } from "@/lib/store";
 
@@ -27,8 +28,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/tasks/[id]/
     let message = e instanceof Error ? e.message : String(e);
     let status = 502;
     if (e instanceof AiUnavailableError) status = 422;
-    else if (e instanceof Anthropic.AuthenticationError) message = "مفتاح Claude مرفوض. حدّثه من صفحة الحالة.";
-    else if (e instanceof Anthropic.RateLimitError) message = "Claude API rate limit — try again shortly";
+    else if (explainClaudeError(e)) message = explainClaudeError(e)!;
     else if (e instanceof Anthropic.APIError) message = `Claude API error ${e.status}: ${e.message}`;
     return Response.json({ error: message }, { status });
   }

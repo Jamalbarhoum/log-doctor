@@ -95,3 +95,15 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
   }
   return { text, turns: maxTurns, stopped: "limit" };
 }
+
+/** Arabic explanation for the Claude API failures people can actually fix; null for anything else. */
+export function explainClaudeError(e: unknown): string | null {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/credit balance is too low/i.test(msg)) {
+    return "رصيد حساب Anthropic المرتبط بهذا المفتاح انتهى. اشحن الرصيد من console.anthropic.com ← Plans & Billing، أو اربط مفتاحًا من حساب فيه رصيد.";
+  }
+  if (e instanceof Anthropic.AuthenticationError) return "مفتاح Claude مرفوض. حدّثه من صفحة الحالة.";
+  if (e instanceof Anthropic.RateLimitError) return "Claude مشغول الآن (حد الاستخدام). جرّب بعد لحظات.";
+  if (e instanceof Anthropic.PermissionDeniedError) return "مفتاح Claude لا يملك صلاحية استخدام هذا النموذج.";
+  return null;
+}

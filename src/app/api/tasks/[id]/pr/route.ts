@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { appOrigin } from "@/app/api/auth/origin";
+import { explainClaudeError } from "@/lib/agent";
 import { CLOUD_FIX_STALE_MS, cloudFix } from "@/lib/cloud-fix";
 import { githubEnabled } from "@/lib/github";
 import { getTask, updateTask } from "@/lib/store";
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         send({ t: "done", task: done });
       } catch (e) {
         await persist;
-        const message = e instanceof Error ? (e.name === "TimeoutError" ? "انتهى الوقت المسموح قبل اكتمال الإصلاح. جرّب مرة أخرى." : e.message) : String(e);
+        const message = explainClaudeError(e) ?? (e instanceof Error ? (e.name === "TimeoutError" ? "انتهى الوقت المسموح قبل اكتمال الإصلاح. جرّب مرة أخرى." : e.message) : String(e));
         session = { state: "failed", mode: "cloud", branch: "", log: lines, startedAt, finishedAt: Date.now(), error: message };
         const failed = await updateTask(id, { fix: session }).catch(() => undefined);
         send({ t: "error", message, task: failed });

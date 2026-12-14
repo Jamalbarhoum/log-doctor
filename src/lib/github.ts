@@ -1,16 +1,13 @@
 import { CATEGORY_META, SEVERITY_META } from "./categories";
 import { config, grafanaDashboardLink } from "./config";
+import { grafanaIssueLink } from "./grafana-link";
 import type { Task } from "./types";
 
 export class GithubError extends Error {}
 
 export const githubEnabled = () => Boolean(config.githubToken && config.githubRepo);
 
-function grafanaLink(search: string): string {
-  const u = new URL(grafanaDashboardLink());
-  u.searchParams.set("var-search", search);
-  return u.toString();
-}
+const grafanaLink = (t: Task) => grafanaIssueLink(grafanaDashboardLink(), t);
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Riyadh" });
 
@@ -28,7 +25,7 @@ function body(t: Task, appUrl: string): string {
     `| الحاويات | ${t.containers.join(", ")} |`,
     ...(t.endpoint ? [`| Endpoint | \`${t.endpoint}\` |`] : []),
     "",
-    `[افتح في Grafana](${grafanaLink(t.searchKey)})${appUrl ? ` · [افتح في Log Doctor](${appUrl}/?task=${t.id})` : ""}`,
+    `[افتح في Grafana](${grafanaLink(t)})${appUrl ? ` · [افتح في Log Doctor](${appUrl}/?task=${t.id})` : ""}`,
     "",
     `### طريقة الحل السريعة`,
     cat.hint,

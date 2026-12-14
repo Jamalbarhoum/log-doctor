@@ -1,6 +1,6 @@
 import { CATEGORY_META, SEVERITY_META } from "@/lib/categories";
 import type { Task } from "@/lib/types";
-import { grafanaLink, prettySample } from "./format";
+import { grafanaIssueLink, prettySample } from "./format";
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Riyadh" }) + " (Riyadh)";
 
@@ -47,7 +47,7 @@ export function buildFixPrompt(t: Task, opts: { repo: string; branch: string; ho
     "3. Add or update a test that reproduces it.",
     "4. Tell me how to confirm in the logs that it stopped.",
     "",
-    `Grafana: ${grafanaLink(opts.grafanaUrl, t.searchKey)}`,
+    `Grafana: ${grafanaIssueLink(opts.grafanaUrl, t)}`,
   );
   return lines.join("\n");
 }

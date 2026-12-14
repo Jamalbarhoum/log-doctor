@@ -16,6 +16,8 @@ export function dateTime(ts?: number): string {
   return new Date(ts).toLocaleString("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "short", timeStyle: "medium" });
 }
 
+export { grafanaIssueLink, issueSearchTerm } from "@/lib/grafana-link";
+
 export function grafanaLink(base: string, search: string): string {
   try {
     const u = new URL(base);

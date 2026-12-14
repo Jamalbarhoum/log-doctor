@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORY_META, SEVERITY_META, STATUS_META } from "@/lib/categories";
 import type { Category, Severity } from "@/lib/types";
-import { PageHead, SEVERITIES, useApp } from "../AppShell";
-import { SEV_COLOR, ago, grafanaLink } from "../format";
+import { PageHead, SEVERITIES, mood, useApp } from "../AppShell";
+import { Dropdown } from "../Dropdown";
+import { SEV_COLOR, ago, grafanaIssueLink } from "../format";
 import { SlidingTabs } from "../SlidingTabs";
 import { Sparkline } from "../Sparkline";
 import { useFlip } from "../useFlip";
@@ -33,7 +34,7 @@ const QUICKS: { key: Exclude<Quick, "none">; label: string }[] = [
 ];
 
 export function IssuesPage() {
-  const { status, store, tasks, active, loaded, fresh, selected, openTask, notify, sevCounts, catCounts, totalEvents, score } = useApp();
+  const { status, store, tasks, active, resolved, loaded, fresh, selected, openTask, notify, sevCounts, catCounts, totalEvents, score } = useApp();
   const [sev, setSev] = useState<Severity | "all">("all");
   const [cat, setCat] = useState<Category | "all">("all");
   const [stat, setStat] = useState<StatusFilter>("active");
@@ -150,7 +151,59 @@ export function IssuesPage() {
         <button className="btn sm" onClick={() => void copySummary()}>نسخ ملخص للمشاركة</button>
       </PageHead>
 
-      <div className="sevchips" role="group" aria-label="الخطورة">
+      <div className="layout">
+        <aside className="rail">
+          <section className="summary">
+            <div className="sum-head">
+              <div>
+                <div className="sum-num">{loaded ? active.length : "—"}</div>
+                <div className="sum-label">مشكلة مفتوحة</div>
+              </div>
+              <div className={`gauge ${score >= 80 ? "good" : score >= 55 ? "ok" : "bad"}`} aria-hidden>
+                <svg viewBox="0 0 120 120">
+                  <circle className="g-track" cx="60" cy="60" r="52" />
+                  <circle className="g-val" cx="60" cy="60" r="52" pathLength={100} strokeDasharray={`${loaded ? score : 0} 100`} />
+                </svg>
+                <b>{loaded ? score : "—"}</b>
+                <small>الصحة</small>
+              </div>
+            </div>
+            <p className="sum-text">{loaded ? `${mood(score).title} — ${mood(score).text}` : "نقرأ اللوجز…"}</p>
+            <div className="sevbar" aria-hidden>
+              {active.length > 0 && sevCounts.map(({ s, n }) => (n ? <span key={s} className={s} style={{ flexGrow: n }} /> : null))}
+            </div>
+            <div className="kpis">
+              {sevCounts.map(({ s, n }) => (
+                <button key={s} className={`kpi ${s} ${sev === s ? "active" : ""}`} onClick={() => { haptic(8); setSev(sev === s ? "all" : s); }}>
+                  <span className="value">{n}</span>
+                  <span className="label">{SEVERITY_META[s].label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="stats">
+              <div className="stat"><span>أحداث في النافذة</span><b>{totalEvents.toLocaleString("en-US")}</b></div>
+              <div className="stat"><span>أسطر مقروءة</span><b>{(store.lastScan?.linesRead ?? 0).toLocaleString("en-US")}</b></div>
+              <div className="stat"><span>محلولة</span><b>{resolved.length}</b></div>
+            </div>
+          </section>
+
+          {catCounts.length > 0 && (
+            <div className="catlist">
+              <h4>التصنيفات</h4>
+              {[{ key: "all" as const, label: "الكل", n: active.length }, ...catCounts.map(([c, n]) => ({ key: c, label: CATEGORY_META[c].label, n }))].map((c) => (
+                <button key={c.key} className={cat === c.key ? "on" : ""} onClick={() => { haptic(8); setCat(c.key); }}>
+                  <span>{c.label}</span>
+                  <b>{c.n}</b>
+                  <i style={{ width: `${active.length ? (c.n / active.length) * 100 : 0}%` }} />
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+
+        <div className="stage">
+
+      <div className="sevchips mob-only" role="group" aria-label="الخطورة">
         <button className={sev === "all" ? "on" : ""} onClick={() => setSev("all")}>الكل <b>{sevAll}</b></button>
         {sevCounts.map(({ s, n }) => (
           <button key={s} className={`${s} ${sev === s ? "on" : ""}`} onClick={() => { haptic(8); setSev(sev === s ? "all" : s); }}>
@@ -161,7 +214,7 @@ export function IssuesPage() {
 
       {catCounts.length > 0 && (
         <SlidingTabs<Category | "all">
-          className="chipbar"
+          className="chipbar mob-only"
           value={cat}
           onChange={setCat}
           items={[
@@ -186,12 +239,7 @@ export function IssuesPage() {
           ))}
         </div>
         <div className="tools-end">
-          <label className="sort">
-            <span>ترتيب</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-              {SORTS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-            </select>
-          </label>
+          <Dropdown<SortKey> caption="ترتيب" value={sort} onChange={setSort} options={SORTS} />
           <button className={`icon-btn desk-only ${dense ? "on" : ""}`} title="عرض مضغوط" aria-pressed={dense} onClick={() => { setDense(!dense); localStorage.setItem("ld-dense", dense ? "0" : "1"); }}>مضغوط</button>
         </div>
       </div>
@@ -248,13 +296,15 @@ export function IssuesPage() {
               </div>
               {status && (
                 <div className="quick-act desk-only">
-                  <span role="link" tabIndex={0} onClick={(e) => { e.stopPropagation(); window.open(grafanaLink(status.grafanaUrl, t.searchKey), "_blank", "noopener"); }}>Grafana ↗</span>
+                  <span role="link" tabIndex={0} onClick={(e) => { e.stopPropagation(); window.open(grafanaIssueLink(status.grafanaUrl, t), "_blank", "noopener"); }}>Grafana ↗</span>
                   <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(t.title).then(() => notify("تم نسخ العنوان")); }}>نسخ</span>
                 </div>
               )}
             </button>
           );
         })}
+      </div>
+        </div>
       </div>
     </>
   );

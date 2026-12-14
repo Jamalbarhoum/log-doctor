@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CATEGORY_META, SEVERITY_META, STATUS_META } from "@/lib/categories";
 import type { FixSession, Task, TaskStatus } from "@/lib/types";
-import { SEV_COLOR, ago, dateTime, grafanaLink, prettySample } from "./format";
+import { SEV_COLOR, ago, dateTime, grafanaIssueLink, prettySample } from "./format";
 import { Sparkline } from "./Sparkline";
 import { buildFixPrompt } from "./copyPrompt";
 
@@ -208,7 +208,7 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
             <div className="row"><span>الحاويات</span><b className="mono">{task.containers.join(", ")}</b></div>
             {task.endpoint && <div className="row stack"><span>Endpoint</span><code>{task.endpoint}</code></div>}
             <div className="row chart"><Sparkline data={task.timeline} color={SEV_COLOR[task.severity]} width={640} height={56} fluid /></div>
-            <a className="row link" href={grafanaLink(grafanaUrl, task.searchKey)} target="_blank" rel="noreferrer">
+            <a className="row link" href={grafanaIssueLink(grafanaUrl, task)} target="_blank" rel="noreferrer">
               <span>افتح في Grafana</span><b>›</b>
             </a>
           </div>

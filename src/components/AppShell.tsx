@@ -216,8 +216,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         counts={{ critical: sevCounts[0].n, high: sevCounts[1].n, medium: sevCounts[2].n, low: sevCounts[3].n }}
       />
       <div className="app">
-        {/* Desktop: a navigation rail with the live controls. */}
-        <aside className="side-nav">
+        {/* Desktop: one slim command bar — brand, pages, live controls. */}
+        <header className="top-nav">
           <Link href="/" className="logo">
             <span className="logo-mark"><i /></span>
             <span>
@@ -225,7 +225,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <small>{status?.host ?? "booking-prod"}</small>
             </span>
           </Link>
-          <nav className="side-links" aria-label="التنقل">
+          <nav className="top-links" aria-label="التنقل">
             {NAV.map((n, i) => (
               <Link key={n.href} href={n.href} className={i === idx ? "on" : ""} aria-current={i === idx ? "page" : undefined}>
                 <NavIcon k={n.icon} />
@@ -235,23 +235,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             ))}
           </nav>
-          <div className="side-foot">
-            <div className="conns">
-              <span className="conn"><span className={`dot ${status?.grafana ? "on" : "warn"}`} />Grafana</span>
-              <span className="conn"><span className={`dot ${status?.ai ? "on" : "off"}`} />Claude</span>
-            </div>
+          <div className="top-end">
+            <span className="conn"><span className={`dot ${status?.grafana ? "on" : "warn"}`} />Grafana</span>
+            <span className="conn"><span className={`dot ${status?.ai ? "on" : "off"}`} />Claude</span>
+            <span className="scan-note">{scanInfo?.at ? `فحص ${ago(scanInfo.at)} · آخر ${status?.window ?? "6h"}` : "نقرأ اللوجز…"}</span>
             <label className="switch">
               <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
               <span className="track" />
-              تحديث تلقائي
+              تلقائي
             </label>
-            <button className="btn primary wide" onClick={() => { haptic(); void runScan(); }} disabled={scanning}>
-              {scanning ? <span className="spin" /> : null} {scanning ? "جاري الفحص…" : "افحص الآن"}
+            {status && <a className="btn" href={status.grafanaUrl} target="_blank" rel="noreferrer">Grafana ↗</a>}
+            <button className="btn primary" onClick={() => { haptic(); void runScan(); }} disabled={scanning}>
+              {scanning ? <span className="spin" /> : null} {scanning ? "جاري الفحص" : "افحص الآن"}
             </button>
-            <p className="scan-note">{scanInfo?.at ? `آخر فحص ${ago(scanInfo.at)} · آخر ${status?.window ?? "6h"}` : "نقرأ اللوجز…"}</p>
-            {status && <a className="side-ext" href={status.grafanaUrl} target="_blank" rel="noreferrer">افتح Grafana ↗</a>}
           </div>
-        </aside>
+        </header>
 
         <div className="app-main">
           {/* Phone & tablet: a compact top bar; the tab bar sits at the bottom. */}

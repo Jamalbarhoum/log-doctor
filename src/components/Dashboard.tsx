@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORY_META, SEVERITY_META, STATUS_META } from "@/lib/categories";
 import type { Category, Severity, Store, Task, TaskStatus } from "@/lib/types";
 import { SEV_COLOR, ago } from "./format";
+import { Backdrop } from "./Backdrop";
 import { Toast } from "./motion";
 import { SlidingTabs } from "./SlidingTabs";
 import { StatusSheet, type AppStatus } from "./StatusSheet";
@@ -194,6 +195,7 @@ export function Dashboard() {
 
   return (
     <>
+      <Backdrop score={score} counts={{ critical: sevCounts[0].n, high: sevCounts[1].n, medium: sevCounts[2].n, low: sevCounts[3].n }} />
       <div className="wrap">
         <header className="topbar">
           <div className="topbar-in">
@@ -248,6 +250,8 @@ export function Dashboard() {
           <div className="banner err"><b>فشل آخر فحص</b> {scanInfo.error}</div>
         )}
 
+        <div className="layout">
+        <aside className="rail">
         <section className="summary">
           <div className="sum-head">
             <div>
@@ -257,6 +261,14 @@ export function Dashboard() {
             <div className="sum-score">
               <span>مؤشر الصحة</span>
               <b className={score >= 80 ? "good" : score >= 55 ? "ok" : "bad"}>{loaded ? score : "—"}</b>
+            </div>
+            <div className={`gauge ${score >= 80 ? "good" : score >= 55 ? "ok" : "bad"}`} aria-hidden>
+              <svg viewBox="0 0 120 120">
+                <circle className="g-track" cx="60" cy="60" r="52" />
+                <circle className="g-val" cx="60" cy="60" r="52" pathLength={100} strokeDasharray={`${loaded ? score : 0} 100`} />
+              </svg>
+              <b>{loaded ? score : "—"}</b>
+              <small>الصحة</small>
             </div>
           </div>
           <p className="sum-text">{loaded ? m.title + " — " + m.text : "نقرأ اللوجز…"}</p>
@@ -279,8 +291,23 @@ export function Dashboard() {
         </section>
 
         {catCounts.length > 0 && (
+          <div className="catlist">
+            <h4>التصنيفات</h4>
+            {[{ key: "all" as const, label: "الكل", n: active.length }, ...catCounts.map(([c, n]) => ({ key: c, label: CATEGORY_META[c].label, n }))].map((c) => (
+              <button key={c.key} className={cat === c.key ? "on" : ""} onClick={() => { haptic(8); setCat(c.key); }}>
+                <span>{c.label}</span>
+                <b>{c.n}</b>
+                <i style={{ width: `${active.length ? (c.n / active.length) * 100 : 0}%` }} />
+              </button>
+            ))}
+          </div>
+        )}
+        </aside>
+
+        <main className="stage">
+        {catCounts.length > 0 && (
           <SlidingTabs<Category | "all">
-            className="chipbar"
+            className="chipbar mob-only"
             value={cat}
             onChange={setCat}
             items={[
@@ -348,6 +375,8 @@ export function Dashboard() {
               </button>
             );
           })}
+        </div>
+        </main>
         </div>
       </div>
 

@@ -114,12 +114,14 @@ export function Backdrop({ score, counts }: Props) {
       const { score: sc } = live.current;
       sync();
       ctx.clearRect(0, 0, w, h);
+      const dark = document.documentElement.dataset.theme === "dark";
+      const boost = dark ? 1.7 : 1;
 
       const danger = 1 - sc / 100;
       const hue: [number, number, number] = sc >= 80 ? [47, 138, 95] : sc >= 55 ? [217, 161, 22] : sc >= 30 ? [238, 122, 43] : [224, 72, 77];
 
       // dotted grid
-      ctx.fillStyle = "rgba(28,26,23,.055)";
+      ctx.fillStyle = dark ? "rgba(255,226,200,.075)" : "rgba(28,26,23,.055)";
       const gap = 36;
       for (let x = gap / 2; x < w; x += gap) for (let y = gap / 2; y < h; y += gap) ctx.fillRect(x, y, 1.4, 1.4);
 
@@ -128,13 +130,14 @@ export function Backdrop({ score, counts }: Props) {
       const sx = w - sweepX + 200; // right → left, matching RTL reading direction
       const beamGrad = ctx.createLinearGradient(sx - 220, 0, sx, 0);
       beamGrad.addColorStop(0, `rgba(${hue.join(",")},0)`);
-      beamGrad.addColorStop(1, `rgba(${hue.join(",")},.05)`);
+      beamGrad.addColorStop(1, `rgba(${hue.join(",")},${0.05 * boost})`);
       ctx.fillStyle = beamGrad;
       ctx.fillRect(sx - 220, 0, 220, h);
       ctx.fillStyle = `rgba(${hue.join(",")},.1)`;
       ctx.fillRect(sx - 1, 0, 1.5, h);
 
-      // drifting nodes + threads
+      // drifting nodes + threads (additive glow in dark so they read like embers)
+      ctx.globalCompositeOperation = dark ? "lighter" : "source-over";
       const tt = now / 1000;
       for (const n of nodes) {
         n.x += n.vx * dt * 0.06 * 16;
@@ -151,7 +154,7 @@ export function Backdrop({ score, counts }: Props) {
           const d = Math.hypot(a.x - b.x, a.y - b.y);
           if (d > 190) continue;
           const c = COLORS[a.r >= b.r ? a.sev : b.sev];
-          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - d / 190) * 0.12})`;
+          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - d / 190) * (dark ? 0.2 : 0.12)})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -165,7 +168,7 @@ export function Backdrop({ score, counts }: Props) {
         const pulse = 0.5 + 0.5 * Math.sin(tt * 0.6 + n.phase);
         const rr = n.r * (1 + pulse * 0.12 + hit * 0.4);
         const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, rr * 6);
-        g.addColorStop(0, `rgba(${c.join(",")},${0.16 + hit * 0.25})`);
+        g.addColorStop(0, `rgba(${c.join(",")},${(0.16 + hit * 0.25) * (dark ? 1.5 : 1)})`);
         g.addColorStop(1, `rgba(${c.join(",")},0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -184,6 +187,7 @@ export function Backdrop({ score, counts }: Props) {
         }
       }
 
+      ctx.globalCompositeOperation = "source-over";
       // heartbeat line along the bottom
       const base = h - 70;
       const amp = 22 + danger * 34;
@@ -201,7 +205,7 @@ export function Backdrop({ score, counts }: Props) {
       }
       const lg = ctx.createLinearGradient(0, 0, w, 0);
       lg.addColorStop(0, `rgba(${hue.join(",")},.0)`);
-      lg.addColorStop(0.5, `rgba(${hue.join(",")},.15)`);
+      lg.addColorStop(0.5, `rgba(${hue.join(",")},${dark ? 0.26 : 0.15})`);
       lg.addColorStop(1, `rgba(${hue.join(",")},.0)`);
       ctx.strokeStyle = lg;
       ctx.lineWidth = 1.6;

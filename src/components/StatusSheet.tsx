@@ -6,6 +6,8 @@ interface Me { via: "google"; email: string | null; name: string | null; picture
 import type { ScanInfo } from "@/lib/types";
 import { ago } from "./format";
 import { NotificationCenter } from "./NotificationCenter";
+import { setPref, usePref, useTheme } from "./prefs";
+import { ThemeSwitch } from "./ThemeToggle";
 
 export interface AppStatus {
   grafana: boolean;
@@ -73,6 +75,8 @@ export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
   useEffect(() => {
     void fetch("/api/auth/me").then((r) => r.json()).then(setMe).catch(() => undefined);
   }, []);
+  const theme = useTheme();
+  const doctorOn = usePref("ld-doctor", "1") !== "0";
   const down = Boolean(status.serverDown);
   const scanError = Boolean(scan?.error);
 
@@ -128,6 +132,27 @@ export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
 
         </div>
         <div className="col">
+          <h4 className="group-title">المظهر والمساعد</h4>
+          <div className="group">
+            <div className="row toggle">
+              <span>
+                الوضع الداكن
+                <small>{theme === "dark" ? "داكن دافئ بلمسات برتقالية" : "فاتح · يتبع جهازك عند أول زيارة"}</small>
+              </span>
+              <ThemeSwitch />
+            </div>
+            <label className="row toggle">
+              <span>
+                الدكتور لوجي
+                <small>{doctorOn ? "المساعد يتجول في الصفحة ويفحص لك السجلات" : "مخفي · لن يظهر في أي صفحة"}</small>
+              </span>
+              <span className="switch">
+                <input type="checkbox" checked={doctorOn} onChange={(e) => setPref("ld-doctor", e.target.checked ? "1" : "0")} />
+                <span className="track" />
+              </span>
+            </label>
+          </div>
+
           <NotificationCenter status={status} />
 
           <h4 className="group-title">التحديث</h4>

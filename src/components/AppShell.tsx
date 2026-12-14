@@ -6,6 +6,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Category, Severity, Store, Task } from "@/lib/types";
 import { Backdrop } from "./Backdrop";
 import { DoctorMascot } from "./DoctorMascot";
+import { usePref } from "./prefs";
+import { ThemeButton } from "./ThemeToggle";
 import { ago } from "./format";
 import { Toast } from "./motion";
 import type { AppStatus } from "./StatusSheet";
@@ -104,6 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const known = useRef<Set<string> | null>(null);
   const [installHidden, setInstallHidden] = useState(true);
   const pwa = usePwa();
+  const doctorOn = usePref("ld-doctor", "1") !== "0";
   const [, tick] = useState(0);
 
   const runScan = useCallback(async () => {
@@ -265,6 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="track" />
               تلقائي
             </label>
+            <ThemeButton />
             {status && <a className="btn" href={status.grafanaUrl} target="_blank" rel="noreferrer">Grafana ↗</a>}
             <button className="btn primary" onClick={() => { haptic(); void runScan(); }} disabled={scanning}>
               {scanning ? <span className="spin" /> : null} {scanning ? "جاري الفحص" : "افحص الآن"}
@@ -281,6 +285,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <p>{status?.host ?? "booking-prod"} · آخر {status?.window ?? "6h"} · {scanning ? "جاري الفحص…" : `فحص ${ago(scanInfo?.at)}`}</p>
               </div>
               <div className="m-actions">
+                <ThemeButton />
                 <button className="btn sm primary" onClick={() => { haptic(); void runScan(); }} disabled={scanning}>
                   {scanning ? <span className="spin" /> : "تحديث"}
                 </button>
@@ -339,7 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
-      <DoctorMascot score={score} critical={sevCounts[0].n} suggestions={doctorSuggestions} />
+      {doctorOn && <DoctorMascot score={score} critical={sevCounts[0].n} suggestions={doctorSuggestions} />}
       {toast && <Toast message={toast} onDone={clearToast} />}
     </Ctx.Provider>
   );

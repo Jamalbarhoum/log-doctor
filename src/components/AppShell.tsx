@@ -43,6 +43,8 @@ interface AppCtx {
   loaded: boolean;
   scanning: boolean;
   runScan: () => Promise<void>;
+  /** Re-read /api/status, e.g. after connecting or disconnecting a credential. */
+  refreshStatus: () => Promise<void>;
   auto: boolean;
   setAuto: (v: boolean) => void;
   tasks: Task[];
@@ -132,10 +134,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshStatus = useCallback(async () => {
+    const s = (await fetch("/api/status").then((r) => r.json()).catch(() => null)) as AppStatus | null;
+    if (s) setStatus(s);
+  }, []);
+
   useEffect(() => {
-    void fetch("/api/status").then((r) => r.json()).then(setStatus);
+    void refreshStatus();
     void runScan();
-  }, [runScan]);
+  }, [runScan, refreshStatus]);
 
   useEffect(() => {
     if (!auto) return;
@@ -221,7 +228,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const value: AppCtx = {
-    status, store, loaded, scanning, runScan, auto, setAuto, tasks, active, resolved, score, sevCounts, catCounts,
+    status, store, loaded, scanning, runScan, refreshStatus, auto, setAuto, tasks, active, resolved, score, sevCounts, catCounts,
     totalEvents, fresh, openTask: setSelected, selected, notify, pwa,
   };
 

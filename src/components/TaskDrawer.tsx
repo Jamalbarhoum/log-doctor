@@ -224,7 +224,7 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
                 <span>{issuing ? "جاري الإنشاء…" : `افتح Issue في ${github}`}</span><b>{issuing ? <span className="spin dark" /> : "›"}</b>
               </button>
             ) : (
-              <p className="hint">ربط GitHub يتفعّل بعد إضافة GITHUB_TOKEN على الخادم.</p>
+              <p className="hint">لفتح Issues اربط حسابك على GitHub من <a className="inline-link" href="/status">صفحة الحالة</a>.</p>
             )}
             {issueError && <p className="error-text pad-x">{issueError}</p>}
           </div>
@@ -242,7 +242,7 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
                 {starting || fix?.state === "running" ? <span className="spin dark" /> : null} صلّحها وافتح PR
               </button>
             </div>
-            {!aiReady && <p className="note">التحليل يتفعّل بعد إضافة ANTHROPIC_API_KEY.</p>}
+            {!aiReady && <p className="note">التحليل يحتاج مفتاح Claude. <a className="inline-link" href="/status">اربط مفتاحك من صفحة الحالة</a>.</p>}
             {!repo && <p className="note">الإصلاح وفتح PR متاح من النسخة المحلية فقط.</p>}
             {planError && <p className="error-text">{planError}</p>}
             {planning && <p className="thinking"><span className="spin dark" /> {THINKING[phase]}</p>}

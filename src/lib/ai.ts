@@ -27,8 +27,8 @@ If the log is expected behaviour (for example client validation errors logged at
 
 export class AiUnavailableError extends Error {}
 
-export async function generatePlan(task: Task): Promise<AiPlan> {
-  const client = new Anthropic();
+export async function generatePlan(task: Task, apiKey?: string): Promise<AiPlan> {
+  const client = apiKey ? new Anthropic({ apiKey }) : new Anthropic();
   const snippets = await codeContext(task);
   const cat = CATEGORY_META[task.category];
 

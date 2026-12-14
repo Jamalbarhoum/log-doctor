@@ -6,6 +6,7 @@ interface Me { via: "google"; email: string | null; name: string | null; picture
 import type { ScanInfo } from "@/lib/types";
 import { ago } from "./format";
 import { NotificationCenter } from "./NotificationCenter";
+import { Integrations } from "./Integrations";
 import { setPref, usePref, useTheme } from "./prefs";
 import { ThemeSwitch } from "./ThemeToggle";
 
@@ -28,6 +29,8 @@ export interface AppStatus {
   repoName: string;
   bandwidth: { used: number; limit: number } | null;
   allowedCount: number;
+  /** Where each credential comes from for the signed-in person: their own, the team's, or nothing. */
+  mine?: Record<"anthropic" | "github" | "grafana", "user" | "team" | null>;
 }
 
 interface Props {
@@ -86,7 +89,9 @@ export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
   }
 
   return (
-    <div className="status-body status-cols">
+    <div className="status-body">
+      <Integrations />
+      <div className="status-cols">
         <div className="col">
           {me && (
             <div className="profile">
@@ -194,6 +199,7 @@ export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
             <button className="logout" onClick={logout}>تسجيل الخروج</button>
           )}
         </div>
+      </div>
     </div>
   );
 }

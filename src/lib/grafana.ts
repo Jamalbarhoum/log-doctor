@@ -35,17 +35,17 @@ export class GrafanaError extends Error {
   }
 }
 
-export async function grafana<T>(pathname: string): Promise<T> {
+export async function grafana<T>(pathname: string, token: string = config.grafanaToken): Promise<T> {
   // HTTP headers only carry Latin-1; a token typed on an Arabic keyboard or pasted with
   // extra text otherwise fails with an unreadable ByteString error.
-  if (/[^\x21-\x7e]/.test(config.grafanaToken)) {
+  if (/[^\x21-\x7e]/.test(token)) {
     throw new GrafanaError(
       "GRAFANA_TOKEN فيه حروف غير صحيحة (عربي أو مسافات). التوكن الصحيح يبدأ بـ glsa_ وكله حروف إنجليزية وأرقام — صحّحه في Vercel وأعد النشر.",
     );
   }
   const res = await fetch(`${config.grafanaUrl}${pathname}`, {
     headers: {
-      Authorization: `Bearer ${config.grafanaToken}`,
+      Authorization: `Bearer ${token}`,
       "X-Grafana-Org-Id": config.grafanaOrgId,
       Accept: "application/json",
     },
@@ -86,8 +86,8 @@ function interpolate(expr: string, vars: TemplateVar[]): string {
     .replace(/\|[=~]\s*"(\(\?i\))?"/g, ""); // drop now-empty search filters
 }
 
-async function findLokiUid(): Promise<string> {
-  const list = await grafana<{ uid: string; type: string; isDefault?: boolean }[]>("/api/datasources");
+async function findLokiUid(token?: string): Promise<string> {
+  const list = await grafana<{ uid: string; type: string; isDefault?: boolean }[]>("/api/datasources", token);
   const loki = list.filter((d) => d.type === "loki");
   const pick = loki.find((d) => d.isDefault) ?? loki[0];
   if (!pick) throw new GrafanaError("No Loki datasource found in Grafana");
@@ -95,12 +95,12 @@ async function findLokiUid(): Promise<string> {
 }
 
 /** Reads the logs dashboard and works out which Loki datasource and query it uses. */
-export async function resolveQuery(): Promise<{ uid: string; expr: string }> {
+export async function resolveQuery(token?: string): Promise<{ uid: string; expr: string }> {
   const fallbackExpr = config.lokiQuery || `{host="${config.host}"}`;
   let uid: string | undefined;
   let expr: string | undefined;
   try {
-    const { dashboard } = await grafana<DashboardResponse>(`/api/dashboards/uid/${config.dashboardUid}`);
+    const { dashboard } = await grafana<DashboardResponse>(`/api/dashboards/uid/${config.dashboardUid}`, token);
     const vars = dashboard.templating?.list ?? [];
     const panels = walkPanels(dashboard.panels);
     const logsPanel = panels.find((p) => p.type === "logs" && p.targets?.some((t) => t.expr)) ??
@@ -116,12 +116,12 @@ export async function resolveQuery(): Promise<{ uid: string; expr: string }> {
   } catch (e) {
     if (e instanceof GrafanaError && (e.status === 401 || e.status === 403)) throw e;
   }
-  return { uid: uid ?? (await findLokiUid()), expr: expr ?? fallbackExpr };
+  return { uid: uid ?? (await findLokiUid(token)), expr: expr ?? fallbackExpr };
 }
 
 /** Pulls problem lines for the scan window, newest first, paging until maxLines. */
-export async function fetchLogs(): Promise<{ lines: LogLine[]; query: string }> {
-  const { uid, expr } = await resolveQuery();
+export async function fetchLogs(token?: string): Promise<{ lines: LogLine[]; query: string }> {
+  const { uid, expr } = await resolveQuery(token);
   const query = `${expr} ${PROBLEM_FILTER}`;
   const startNs = BigInt(Date.now() - config.windowMs) * 1_000_000n;
   let endNs = BigInt(Date.now()) * 1_000_000n;
@@ -138,6 +138,7 @@ export async function fetchLogs(): Promise<{ lines: LogLine[]; query: string }> 
     });
     const data = await grafana<{ data: { result: LokiStream[] } }>(
       `/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`,
+      token,
     );
     const page: { ns: bigint; line: LogLine }[] = [];
     for (const s of data.data.result) {
@@ -230,9 +231,9 @@ interface MatrixSeries {
  * Whole-volume numbers straight from Loki (not just problem lines): how much the host logs, how much of it
  * is trouble, and which container is noisiest. Two metric queries plus one freshness probe.
  */
-export async function fetchInsights(): Promise<Insights> {
+export async function fetchInsights(token?: string): Promise<Insights> {
   const t0 = Date.now();
-  const { uid, expr } = await resolveQuery();
+  const { uid, expr } = await resolveQuery(token);
   const selector = expr.match(/\{[^}]*\}/)?.[0] ?? `{host="${config.host}"}`;
   const stepSec = Math.max(60, Math.round(config.windowMs / INSIGHT_BUCKETS / 1000));
   const end = Date.now();
@@ -244,7 +245,7 @@ export async function fetchInsights(): Promise<Insights> {
       end: (BigInt(end) * 1_000_000n).toString(),
       step: String(stepSec),
     });
-    const d = await grafana<{ data: { result: MatrixSeries[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
+    const d = await grafana<{ data: { result: MatrixSeries[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`, token);
     return d.data.result;
   };
   const range = `${stepSec}s`;
@@ -259,7 +260,7 @@ export async function fetchInsights(): Promise<Insights> {
         limit: "1",
         direction: "backward",
       });
-      const d = await grafana<{ data: { result: LokiStream[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
+      const d = await grafana<{ data: { result: LokiStream[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`, token);
       const ns = d.data.result.flatMap((s) => s.values.map((v) => BigInt(v[0]))).sort((a, b) => (a < b ? 1 : -1))[0];
       return ns ? Number(ns / 1_000_000n) : null;
     })(),

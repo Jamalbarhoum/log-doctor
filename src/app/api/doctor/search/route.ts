@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { DOCTOR_WINDOWS, examine, type DoctorReport } from "@/lib/doctor-search";
+import { callerEmail, resolveCredential } from "@/lib/user-creds";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,11 +15,13 @@ export async function GET(req: NextRequest) {
   if (q.length < 2) return Response.json({ error: "اكتب كلمتين على الأقل ليتمكّن الدكتور من الفحص." }, { status: 400 });
   if (!DOCTOR_WINDOWS[w]) return Response.json({ error: "مدة غير معروفة" }, { status: 400 });
 
-  const key = `${w}|${q.toLowerCase()}`;
+  const email = await callerEmail(req);
+  const { token, source } = await resolveCredential(email, "grafana");
+  const key = `${source === "user" ? email : "team"}|${w}|${q.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return Response.json(hit.data);
   try {
-    const data = await examine(q, w);
+    const data = await examine(q, w, token ?? undefined);
     cache.set(key, { at: Date.now(), data });
     if (cache.size > 60) cache.delete(cache.keys().next().value as string);
     return Response.json(data);

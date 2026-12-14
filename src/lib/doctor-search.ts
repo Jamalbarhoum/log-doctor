@@ -115,8 +115,8 @@ interface Fetched {
   source: "grafana" | "demo";
 }
 
-async function fromGrafana(terms: string[], troubleOnly: boolean, windowMs: number): Promise<Fetched> {
-  const { uid, expr } = await resolveQuery();
+async function fromGrafana(terms: string[], troubleOnly: boolean, windowMs: number, token?: string): Promise<Fetched> {
+  const { uid, expr } = await resolveQuery(token);
   const selector = expr.match(/\{[^}]*\}/)?.[0] ?? `{host="${config.host}"}`;
   const chain = filterChain(terms, troubleOnly);
   const end = Date.now();
@@ -141,8 +141,8 @@ async function fromGrafana(terms: string[], troubleOnly: boolean, windowMs: numb
 
   type Stream = { stream: Record<string, string>; values: [string, string][] };
   const [logs, count] = await Promise.all([
-    grafana<{ data: { result: Stream[] } }>(`${base}?${logsQs}`),
-    grafana<{ data: { result: { values: [number, string][] }[] } }>(`${base}?${countQs}`).catch(() => null),
+    grafana<{ data: { result: Stream[] } }>(`${base}?${logsQs}`, token),
+    grafana<{ data: { result: { values: [number, string][] }[] } }>(`${base}?${countQs}`, token).catch(() => null),
   ]);
 
   const lines: LogLine[] = [];
@@ -194,14 +194,14 @@ export function reportLink(terms: string[], windowKey: string, container?: strin
 }
 
 /** Searches the Grafana logs for what the user described and writes the report. */
-export async function examine(rawQuery: string, windowKey: string): Promise<DoctorReport> {
+export async function examine(rawQuery: string, windowKey: string, token?: string): Promise<DoctorReport> {
   const t0 = Date.now();
   const w = DOCTOR_WINDOWS[windowKey] ?? DOCTOR_WINDOWS["6h"];
   const key = DOCTOR_WINDOWS[windowKey] ? windowKey : "6h";
   const { terms, troubleOnly } = parseQuery(rawQuery);
   const shown = rawQuery.trim();
 
-  const data = config.grafanaToken ? await fromGrafana(terms, troubleOnly, w.ms) : fromDemo(terms, troubleOnly, w.ms);
+  const data = token || config.grafanaToken ? await fromGrafana(terms, troubleOnly, w.ms, token) : fromDemo(terms, troubleOnly, w.ms);
   const start = Date.now() - w.ms;
 
   const parsed = data.lines.map(parseLine);

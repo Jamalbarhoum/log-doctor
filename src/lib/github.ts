@@ -5,7 +5,7 @@ import type { Task } from "./types";
 
 export class GithubError extends Error {}
 
-export const githubEnabled = () => Boolean(config.githubToken && config.githubRepo);
+export const githubEnabled = (token: string | null | undefined = config.githubToken) => Boolean(token && config.githubRepo);
 
 const grafanaLink = (t: Task) => grafanaIssueLink(grafanaDashboardLink(), t);
 
@@ -45,12 +45,12 @@ function body(t: Task, appUrl: string): string {
 }
 
 /** Opens a GitHub issue in the backend repo for this task. */
-export async function createIssue(t: Task, appUrl: string): Promise<{ number: number; url: string }> {
-  if (!githubEnabled()) throw new GithubError("GITHUB_TOKEN غير مضاف على الخادم");
+export async function createIssue(t: Task, appUrl: string, token: string | null = config.githubToken): Promise<{ number: number; url: string }> {
+  if (!githubEnabled(token)) throw new GithubError("لا يوجد توكن GitHub. اربط حسابك من صفحة الحالة.");
   const res = await fetch(`https://api.github.com/repos/${config.githubRepo}/issues`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${config.githubToken}`,
+      Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json",

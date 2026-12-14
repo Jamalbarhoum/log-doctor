@@ -1,10 +1,12 @@
+import type { NextRequest } from "next/server";
 import { config } from "@/lib/config";
+import { callerEmail, resolveCredential } from "@/lib/user-creds";
 import { fetchInsights, type Insights } from "@/lib/grafana";
 
 export const dynamic = "force-dynamic";
 
-let cache: { at: number; data: Insights } | null = null;
-let inflight: Promise<Insights> | null = null;
+const cache = new Map<string, { at: number; data: Insights }>();
+const inflight = new Map<string, Promise<Insights>>();
 const TTL = 90_000;
 
 function demo(): Insights {
@@ -28,18 +30,21 @@ function demo(): Insights {
 }
 
 /** Whole-log numbers from Grafana for the developer panel. Cached so open screens do not each hit Loki. */
-export async function GET() {
-  if (!config.grafanaToken) return Response.json(demo());
-  if (cache && Date.now() - cache.at < TTL) return Response.json(cache.data);
+export async function GET(req: NextRequest) {
+  const email = await callerEmail(req);
+  const { token, source } = await resolveCredential(email, "grafana");
+  if (!token) return Response.json(demo());
+  // Team numbers are shared; a person's own token gets its own cache so nobody sees another's view.
+  const k = source === "user" ? `u:${email}` : "team";
+  const hit = cache.get(k);
+  if (hit && Date.now() - hit.at < TTL) return Response.json(hit.data);
   try {
-    inflight ??= fetchInsights().finally(() => {
-      inflight = null;
-    });
-    const data = await inflight;
-    cache = { at: Date.now(), data };
+    if (!inflight.has(k)) inflight.set(k, fetchInsights(token).finally(() => inflight.delete(k)));
+    const data = await inflight.get(k)!;
+    cache.set(k, { at: Date.now(), data });
     return Response.json(data);
   } catch (e) {
-    if (cache) return Response.json(cache.data);
+    if (hit) return Response.json(hit.data);
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }
 }

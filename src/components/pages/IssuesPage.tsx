@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CATEGORY_META, SEVERITY_META, STATUS_META } from "@/lib/categories";
 import type { Category, Severity } from "@/lib/types";
 import { PageHead, SEVERITIES, mood, useApp } from "../AppShell";
@@ -370,7 +371,8 @@ function FilterSheet(p: SheetProps) {
     };
   }, [close]);
 
-  return (
+  // Portal: a fixed sheet must not sit inside the animated page container.
+  return createPortal(
     <>
       <div className={`drawer-bg ${closing ? "closing" : ""}`} onClick={close} />
       <aside className={`drawer fsheet ${closing ? "closing" : ""}`} role="dialog" aria-label="الفلاتر">
@@ -441,6 +443,7 @@ function FilterSheet(p: SheetProps) {
           <button className="btn primary wide" onClick={close}>عرض {p.count} مشكلة</button>
         </div>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }

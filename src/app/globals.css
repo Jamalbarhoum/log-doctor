@@ -42,7 +42,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .app { position: relative; z-index: 1; min-height: 100vh; }
 .app-main { min-width: 0; }
-.page { max-width: 1120px; margin: 0 auto; padding: 0 24px 48px; animation: pageIn .4s var(--ease) both; }
+.page { max-width: 1120px; margin: 0 auto; padding: 0 24px 48px; animation: pageIn .4s var(--ease) backwards; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
 .top-nav { display: none; }
 

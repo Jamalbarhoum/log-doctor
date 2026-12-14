@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Category, Severity, Store, Task } from "@/lib/types";
 import { Backdrop } from "./Backdrop";
+import { DoctorMascot } from "./DoctorMascot";
 import { ago } from "./format";
 import { Toast } from "./motion";
 import type { AppStatus } from "./StatusSheet";
@@ -77,6 +78,17 @@ function NavIcon({ k }: { k: keyof typeof Icon }) {
       {Icon[k]}
     </svg>
   );
+}
+
+/** A plain-words search for one issue, so the doctor can look it up in the logs. */
+function doctorTerm(t: Task): string {
+  const words = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  if (t.endpoint) {
+    const path = t.endpoint.split(/\s+/).slice(1).join(" ") || t.endpoint;
+    return path.split("/:id")[0] || path;
+  }
+  const clean = (t.searchKey || t.title).replace(/<[a-z]+>/gi, " ").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, " ").split(/["'`\\]+/).map((r) => r.trim()).sort((a, b) => b.length - a.length)[0] ?? "";
+  return words(clean) || words(t.title);
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -195,6 +207,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const clearToast = useCallback(() => setToast(""), []);
   const selectedTask = selected ? store.tasks[selected] : undefined;
   const scanInfo = store.lastScan;
+  const doctorSuggestions = useMemo(
+    () =>
+      [...active]
+        .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || b.count - a.count)
+        .slice(0, 3)
+        .map((t) => ({ label: t.title.length > 46 ? `${t.title.slice(0, 44)}…` : t.title, query: doctorTerm(t) }))
+        .filter((s) => s.query.length >= 2),
+    [active],
+  );
 
   const value: AppCtx = {
     status, store, loaded, scanning, runScan, auto, setAuto, tasks, active, resolved, score, sevCounts, catCounts,
@@ -318,6 +339,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
+      <DoctorMascot score={score} critical={sevCounts[0].n} suggestions={doctorSuggestions} />
       {toast && <Toast message={toast} onDone={clearToast} />}
     </Ctx.Provider>
   );

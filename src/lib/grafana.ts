@@ -35,7 +35,7 @@ export class GrafanaError extends Error {
   }
 }
 
-async function grafana<T>(pathname: string): Promise<T> {
+export async function grafana<T>(pathname: string): Promise<T> {
   // HTTP headers only carry Latin-1; a token typed on an Arabic keyboard or pasted with
   // extra text otherwise fails with an unreadable ByteString error.
   if (/[^\x21-\x7e]/.test(config.grafanaToken)) {

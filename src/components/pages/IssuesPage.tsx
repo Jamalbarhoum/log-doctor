@@ -43,6 +43,7 @@ export function IssuesPage() {
   const [quick, setQuick] = useState<Quick>("none");
   const [dense, setDense] = useState(false);
   const [cursor, setCursor] = useState(-1);
+  const [sheet, setSheet] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // Links from other pages arrive as /issues?sev=critical&cat=payment&q=… — read them once on mount.
@@ -139,16 +140,24 @@ export function IssuesPage() {
     }
   }, [active, score, status, totalEvents, sevCounts, notify]);
 
-  const sevAll = sevCounts.reduce((s, c) => s + c.n, 0);
+  const resetAll = () => { setSev("all"); setCat("all"); setStat("active"); setQuick("none"); setQ(""); setSort("severity"); };
+  const statLabel = STATUS_TABS.find((t) => t.key === stat)?.label ?? "";
+  const chips: { id: string; label: string; clear: () => void }[] = [
+    ...(stat !== "active" ? [{ id: "stat", label: statLabel, clear: () => setStat("active") }] : []),
+    ...(sev !== "all" ? [{ id: "sev", label: SEVERITY_META[sev].label, clear: () => setSev("all") }] : []),
+    ...(cat !== "all" ? [{ id: "cat", label: CATEGORY_META[cat].label, clear: () => setCat("all") }] : []),
+    ...(quick !== "none" ? [{ id: "quick", label: QUICKS.find((x) => x.key === quick)?.label ?? "", clear: () => setQuick("none") }] : []),
+  ];
+  const activeCount = chips.length + (sort !== "severity" ? 1 : 0);
   const anyFilter = sev !== "all" || cat !== "all" || quick !== "none" || q !== "" || stat !== "active";
 
   return (
     <>
       <PageHead title="المشاكل" sub={loaded ? `${filtered.length} من ${tasks.length} · آخر فحص ${ago(store.lastScan?.at)}` : "نقرأ اللوجز…"}>
         {anyFilter && (
-          <button className="btn sm ghost" onClick={() => { setSev("all"); setCat("all"); setStat("active"); setQuick("none"); setQ(""); }}>مسح الفلاتر</button>
+          <button className="btn sm ghost desk-only" onClick={resetAll}>مسح الفلاتر</button>
         )}
-        <button className="btn sm" onClick={() => void copySummary()}>نسخ ملخص للمشاركة</button>
+        <button className="btn sm desk-only" onClick={() => void copySummary()}>نسخ ملخص للمشاركة</button>
       </PageHead>
 
       <div className="layout">
@@ -203,28 +212,35 @@ export function IssuesPage() {
 
         <div className="stage">
 
-      <div className="sevchips mob-only" role="group" aria-label="الخطورة">
-        <button className={sev === "all" ? "on" : ""} onClick={() => setSev("all")}>الكل <b>{sevAll}</b></button>
-        {sevCounts.map(({ s, n }) => (
-          <button key={s} className={`${s} ${sev === s ? "on" : ""}`} onClick={() => { haptic(8); setSev(sev === s ? "all" : s); }}>
-            <i />{SEVERITY_META[s].label} <b>{n}</b>
+      {/* Phone: one compact bar; everything else lives in the filter sheet. */}
+      <div className="m-filters mob-only">
+        <div className="mbar">
+          <div className="search">
+            <svg className="s-ico" viewBox="0 0 20 20" aria-hidden><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+            <input type="search" placeholder="ابحث في المشاكل…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <button className={`fbtn ${activeCount ? "on" : ""}`} onClick={() => { haptic(8); setSheet(true); }} aria-label="الفلاتر">
+            <svg viewBox="0 0 20 20" aria-hidden><path d="M3 5h14M6 10h8M9 15h2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+            <span>فلاتر</span>
+            {activeCount > 0 && <i>{activeCount}</i>}
           </button>
-        ))}
+        </div>
+        {chips.length > 0 && (
+          <div className="achips">
+            {chips.map((c) => (
+              <button key={c.id} className="achip" onClick={() => { haptic(8); c.clear(); }}>
+                {c.label}<span aria-hidden>×</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="mrow">
+          <span>{loaded ? `${filtered.length} مشكلة` : "…"}</span>
+          <Dropdown<SortKey> caption="ترتيب" value={sort} onChange={setSort} options={SORTS} />
+        </div>
       </div>
 
-      {catCounts.length > 0 && (
-        <SlidingTabs<Category | "all">
-          className="chipbar mob-only"
-          value={cat}
-          onChange={setCat}
-          items={[
-            { key: "all", label: "كل التصنيفات", count: active.length },
-            ...catCounts.map(([c, n]) => ({ key: c, label: CATEGORY_META[c].label, count: n })),
-          ]}
-        />
-      )}
-
-      <div className="toolbar">
+      <div className="toolbar desk-only">
         <div className="search">
           <input ref={searchRef} type="search" placeholder="ابحث في المشاكل واللوجز والـ endpoints" value={q} onChange={(e) => setQ(e.target.value)} />
           <kbd className="kbd desk-only">/</kbd>
@@ -232,7 +248,7 @@ export function IssuesPage() {
         <SlidingTabs<StatusFilter> className="status-seg" skin="seg" value={stat} onChange={setStat} items={STATUS_TABS} />
       </div>
 
-      <div className="tools">
+      <div className="tools desk-only">
         <div className="quick">
           {QUICKS.map((x) => (
             <button key={x.key} className={quick === x.key ? "on" : ""} onClick={() => { haptic(8); setQuick(quick === x.key ? "none" : x.key); }}>{x.label}</button>
@@ -306,6 +322,125 @@ export function IssuesPage() {
       </div>
         </div>
       </div>
+      {sheet && (
+        <FilterSheet
+          onClose={() => setSheet(false)}
+          count={filtered.length}
+          stat={stat} setStat={setStat}
+          sev={sev} setSev={setSev} sevCounts={sevCounts} total={active.length}
+          cat={cat} setCat={setCat} catCounts={catCounts}
+          quick={quick} setQuick={setQuick}
+          sort={sort} setSort={setSort}
+          onReset={resetAll}
+          onCopy={() => { setSheet(false); void copySummary(); }}
+        />
+      )}
+    </>
+  );
+}
+
+interface SheetProps {
+  onClose: () => void;
+  count: number;
+  stat: StatusFilter; setStat: (v: StatusFilter) => void;
+  sev: Severity | "all"; setSev: (v: Severity | "all") => void; sevCounts: { s: Severity; n: number }[]; total: number;
+  cat: Category | "all"; setCat: (v: Category | "all") => void; catCounts: [Category, number][];
+  quick: Quick; setQuick: (v: Quick) => void;
+  sort: SortKey; setSort: (v: SortKey) => void;
+  onReset: () => void;
+  onCopy: () => void;
+}
+
+/** Bottom sheet holding every filter, so the list itself starts right under a single search bar. */
+function FilterSheet(p: SheetProps) {
+  const [closing, setClosing] = useState(false);
+  const close = useCallback(() => {
+    setClosing(true);
+    setTimeout(p.onClose, 240);
+  }, [p.onClose]);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [close]);
+
+  return (
+    <>
+      <div className={`drawer-bg ${closing ? "closing" : ""}`} onClick={close} />
+      <aside className={`drawer fsheet ${closing ? "closing" : ""}`} role="dialog" aria-label="الفلاتر">
+        <div className="grab" onClick={close} />
+        <div className="drawer-head">
+          <div className="drawer-bar">
+            <h2>الفلاتر</h2>
+            <button className="close" onClick={p.onReset}>مسح الكل</button>
+          </div>
+        </div>
+        <div className="drawer-body fs-body">
+          <section className="fs-sec">
+            <h4>الحالة</h4>
+            <div className="fs-seg">
+              {STATUS_TABS.map((t) => (
+                <button key={t.key} className={p.stat === t.key ? "on" : ""} onClick={() => { haptic(8); p.setStat(t.key); }}>{t.label}</button>
+              ))}
+            </div>
+          </section>
+
+          <section className="fs-sec">
+            <h4>الخطورة</h4>
+            <div className="fs-chips">
+              <button className={`fchip ${p.sev === "all" ? "on" : ""}`} onClick={() => p.setSev("all")}>الكل <b>{p.total}</b></button>
+              {p.sevCounts.map(({ s, n }) => (
+                <button key={s} className={`fchip sv-${s} ${p.sev === s ? "on" : ""}`} onClick={() => { haptic(8); p.setSev(p.sev === s ? "all" : s); }}>
+                  <i />{SEVERITY_META[s].label} <b>{n}</b>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {p.catCounts.length > 0 && (
+            <section className="fs-sec">
+              <h4>التصنيف</h4>
+              <div className="fs-chips">
+                <button className={`fchip ${p.cat === "all" ? "on" : ""}`} onClick={() => p.setCat("all")}>الكل</button>
+                {p.catCounts.map(([c, n]) => (
+                  <button key={c} className={`fchip ${p.cat === c ? "on" : ""}`} onClick={() => { haptic(8); p.setCat(p.cat === c ? "all" : c); }}>
+                    {CATEGORY_META[c].label} <b>{n}</b>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="fs-sec">
+            <h4>سريع</h4>
+            <div className="fs-chips">
+              {QUICKS.map((x) => (
+                <button key={x.key} className={`fchip ${p.quick === x.key ? "on" : ""}`} onClick={() => { haptic(8); p.setQuick(p.quick === x.key ? "none" : x.key); }}>{x.label}</button>
+              ))}
+            </div>
+          </section>
+
+          <section className="fs-sec">
+            <h4>الترتيب</h4>
+            <div className="fs-chips">
+              {SORTS.map((o) => (
+                <button key={o.key} className={`fchip ${p.sort === o.key ? "on" : ""}`} onClick={() => { haptic(8); p.setSort(o.key); }}>{o.label}</button>
+              ))}
+            </div>
+          </section>
+
+          <button className="fs-link" onClick={p.onCopy}>نسخ ملخص الحالة للمشاركة ›</button>
+        </div>
+        <div className="fs-foot">
+          <button className="btn primary wide" onClick={close}>عرض {p.count} مشكلة</button>
+        </div>
+      </aside>
     </>
   );
 }

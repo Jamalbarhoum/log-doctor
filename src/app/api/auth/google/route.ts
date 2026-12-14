@@ -16,9 +16,9 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("scope", "openid email profile");
   url.searchParams.set("state", state);
   url.searchParams.set("prompt", "select_account");
-  // Pre-filter the account picker when every allowed account shares one Google Workspace domain.
+  // Only when sign-in is explicitly restricted to one Google Workspace domain is the account picker pre-filtered.
   const domains = [...new Set(allowedEmails().map((e) => e.split("@")[1]))];
-  if (domains.length === 1) url.searchParams.set("hd", domains[0]);
+  if (allowedEmails().length > 0 && domains.length === 1) url.searchParams.set("hd", domains[0]);
 
   const res = NextResponse.redirect(url);
   res.cookies.set(STATE_COOKIE, await signValue(JSON.stringify({ state, next })), cookieOptions(600));

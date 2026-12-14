@@ -123,14 +123,14 @@ export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
 
           <h4 className="group-title">الاتصالات</h4>
           <div className="group">
-            <Row ok={status.grafana} title="Grafana" good={`يقرأ لوجز ${status.host}`} bad="وضع تجريبي، يحتاج GRAFANA_TOKEN" />
-            <Row ok={status.ai} title="تحليل Claude" good="زر «حلّل واقترح الحل» جاهز" bad="يحتاج ANTHROPIC_API_KEY" />
+            <Row ok={status.grafana} title="Grafana" good={`يقرأ لوجز ${status.host}`} bad="اربط توكن Grafana الخاص بك" />
+            <Row ok={status.ai} title="تحليل Claude" good="زر «حلّل واقترح الحل» جاهز" bad="اربط مفتاح Claude الخاص بك" />
             <Row ok={Boolean(status.github)} title="GitHub" good={`يفتح Issues في ${status.github}`} bad="يحتاج GITHUB_TOKEN" />
             <Row ok={status.persistent} title="التخزين" good="الحالات محفوظة بشكل دائم" bad="مؤقت، أضف Upstash Redis" />
             <Row
               ok={status.protected}
               title="الدخول"
-              good={`Google فقط، لـ ${status.allowedCount} حسابات محددة`}
+              good={status.allowedCount > 0 ? `Google فقط، لـ ${status.allowedCount} حسابات محددة` : "Google: أي حساب، والبيانات حسب حساباتك المربوطة"}
               bad="مفتوح (الوضع التجريبي فقط)"
             />
             {status.repo && <Row ok title="الإصلاح التلقائي" good={`يفتح PR على ${status.baseBranch}`} bad="" />}

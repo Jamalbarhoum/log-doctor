@@ -1,6 +1,6 @@
 /**
  * Signed session cookies shared by proxy.ts and the auth routes. Web Crypto only, so it
- * runs in any runtime. The only way in is Google, and only for the emails on the allow-list.
+ * runs in any runtime. The only way in is Google (any verified account, unless ALLOWED_EMAILS restricts it).
  */
 export const SESSION_COOKIE = "ld_session";
 export const STATE_COOKIE = "ld_oauth";
@@ -19,20 +19,16 @@ const env = (k: string) => (process.env[k] ?? "").trim();
 export const googleClientId = () => env("GOOGLE_CLIENT_ID");
 export const googleClientSecret = () => env("GOOGLE_CLIENT_SECRET");
 export const googleEnabled = () => Boolean(googleClientId() && googleClientSecret());
-/** The only accounts that may sign in. ALLOWED_EMAILS (comma-separated) replaces this list when set. */
-const DEFAULT_ALLOWED_EMAILS = [
-  "mohammedsaeed@cleanlife.sa",
-  "jbarhoum@cleanlife.sa",
-  "asaeed@cleanlife.sa",
-  "abubakr.it@cleanlife.sa",
-  "aliomar@cleanlife.sa",
-];
-export const allowedEmails = (): string[] => {
-  const custom = env("ALLOWED_EMAILS").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return custom.length ? custom : DEFAULT_ALLOWED_EMAILS;
+/**
+ * Any Google account with a verified email may sign in: what a person sees depends on the Claude, GitHub and
+ * Grafana accounts they connect themselves. ALLOWED_EMAILS (comma-separated) is an optional restriction; empty = open.
+ */
+export const allowedEmails = (): string[] => env("ALLOWED_EMAILS").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+export const isAllowedEmail = (email: string | undefined | null) => {
+  if (!email) return false;
+  const list = allowedEmails();
+  return list.length === 0 || list.includes(email.trim().toLowerCase());
 };
-export const isAllowedEmail = (email: string | undefined | null) =>
-  Boolean(email) && allowedEmails().includes(email!.trim().toLowerCase());
 
 export function authEnabled(): boolean {
   return googleEnabled();

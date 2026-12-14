@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { CATEGORY_META } from "./categories";
-import { codeContext, formatContext } from "./code-context";
+import { codeContext, formatContext, remoteCodeContext } from "./code-context";
 import type { AiPlan, Task } from "./types";
 
 const MODEL = "claude-opus-5-5";
@@ -27,9 +27,11 @@ If the log is expected behaviour (for example client validation errors logged at
 
 export class AiUnavailableError extends Error {}
 
-export async function generatePlan(task: Task, apiKey?: string): Promise<AiPlan> {
+export async function generatePlan(task: Task, apiKey?: string, githubToken?: string | null): Promise<AiPlan> {
   const client = apiKey ? new Anthropic({ apiKey }) : new Anthropic();
-  const snippets = await codeContext(task);
+  // A local checkout wins; otherwise read the repo through GitHub so the analysis sees real code even on Vercel.
+  let snippets = await codeContext(task);
+  if (!snippets.length && githubToken) snippets = await remoteCodeContext(task, githubToken);
   const cat = CATEGORY_META[task.category];
 
   const prompt = `## Issue
@@ -65,5 +67,5 @@ ${snippets.length ? formatContext(snippets) : "(no source located — reason fro
   if (!response.parsed_output) {
     throw new AiUnavailableError(`Claude returned no plan (stop_reason: ${response.stop_reason}).`);
   }
-  return { ...response.parsed_output, model: response.model, createdAt: Date.now() };
+  return { ...response.parsed_output, sources: snippets.map((s) => s.file), model: response.model, createdAt: Date.now() };
 }

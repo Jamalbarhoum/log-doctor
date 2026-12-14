@@ -36,7 +36,9 @@ async function github(token: string): Promise<Validated> {
   // The token must be able to open issues in the backend repo; say so now rather than at the first click.
   const repo = await fetch(`https://api.github.com/repos/${config.githubRepo}`, { headers, signal: timeout(), cache: "no-store" }).catch(() => null);
   const repoOk = Boolean(repo?.ok);
-  return { ok: true, meta: { login, repo: config.githubRepo, repoOk } };
+  // Opening a pull request needs write access; a read-only token can still open issues, so only report it.
+  const canPush = repoOk && ((await repo!.json().catch(() => ({}))) as { permissions?: { push?: boolean } }).permissions?.push === true;
+  return { ok: true, meta: { login, repo: config.githubRepo, repoOk, canPush } };
 }
 
 async function grafana(token: string): Promise<Validated> {

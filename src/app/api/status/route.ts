@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
     ai: Boolean(ai.token) || config.hasAnthropic,
     mine: { anthropic: ai.source, github: gh.source, grafana: gf.source },
     repo: config.canFix ? config.repoPath : null,
+    // local: Claude Code on this machine. cloud: edits and the PR go through the GitHub API (needs GitHub + Claude).
+    fixMode: config.canFix ? "local" : githubEnabled(gh.token) && (ai.token || config.hasAnthropic) ? "cloud" : null,
     persistent: Boolean(config.redisUrl && config.redisToken) || !process.env.VERCEL,
     protected: authEnabled(),
     google: googleEnabled(),

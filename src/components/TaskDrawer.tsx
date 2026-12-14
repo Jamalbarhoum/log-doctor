@@ -12,6 +12,7 @@ interface Props {
   grafanaUrl: string;
   aiReady: boolean;
   repo: string | null;
+  fixMode: "local" | "cloud" | null;
   baseBranch: string;
   github: string | null;
   repoName: string;
@@ -21,10 +22,10 @@ interface Props {
   onChanged: (t: Task, note?: string) => void;
 }
 
-const THINKING = ["يقرأ نماذج اللوج…", "يبحث عن الكود المرتبط في booking_api…", "يحدد السبب الجذري…", "يكتب خطة الحل…"];
+const THINKING = ["يقرأ نماذج اللوج…", "يبحث عن الكود المرتبط في booking_api…", "يقرأ الملفات ويربطها بالخطأ…", "يحدد السبب الجذري…", "يكتب خطة الحل…"];
 const CONF_LABEL = { low: "منخفضة", medium: "متوسطة", high: "عالية" } as const;
 
-export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github, repoName, host, scanWindow, onClose, onChanged }: Props) {
+export function TaskDrawer({ task, grafanaUrl, aiReady, repo, fixMode, baseBranch, github, repoName, host, scanWindow, onClose, onChanged }: Props) {
   const [planning, setPlanning] = useState(false);
   const [phase, setPhase] = useState(0);
   const [planError, setPlanError] = useState("");
@@ -59,9 +60,11 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
 
   useEffect(() => {
     if (fix?.state !== "running") return;
+    // A cloud run streams its own progress while this tab is on it; polling is for a local run or a reopened drawer.
+    if (starting) return;
     const t = setInterval(() => void loadFix(), 3000);
     return () => clearInterval(t);
-  }, [fix?.state, loadFix]);
+  }, [fix?.state, loadFix, starting]);
 
   useEffect(() => {
     if (!planning) return;
@@ -91,7 +94,52 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
     }
   }
 
+  /** Cloud mode: Claude reads the repo through GitHub, commits a branch and opens a draft PR; progress streams back. */
+  async function startCloudFix() {
+    if (!confirm(`سيقرأ الدكتور الكود في ${repoName}، ويجهّز التعديل، وينشئ فرعًا جديدًا ويفتح Draft PR باسم حسابك على GitHub للمراجعة. لا يدمج شيئًا.\nمتابعة؟`)) return;
+    setStarting(true);
+    setFixError("");
+    setFixLog([]);
+    setFix({ state: "running", mode: "cloud", branch: "", startedAt: Date.now() });
+    try {
+      const res = await fetch(`/api/tasks/${task.id}/pr`, { method: "POST" });
+      if (!res.ok || !res.body) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "تعذّر بدء الإصلاح");
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let final: { task?: Task; message?: string } | null = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const rows = buf.split("\n");
+        buf = rows.pop() ?? "";
+        for (const row of rows) {
+          if (!row.trim()) continue;
+          const ev = JSON.parse(row) as { t: string; text?: string; task?: Task; message?: string };
+          if (ev.t === "log" && ev.text) setFixLog((l) => [...l, ev.text!]);
+          else if (ev.t === "done" || ev.t === "error") final = ev;
+        }
+      }
+      if (!final) throw new Error("انقطع الاتصال قبل انتهاء الإصلاح. افتح المشكلة مرة أخرى لترى النتيجة.");
+      if (final.task) {
+        setFix(final.task.fix ?? null);
+        onChanged(final.task, final.task.fix?.prUrl ? `فتح الدكتور PR #${final.task.fix.prNumber}` : undefined);
+      }
+      if (final.message) throw new Error(final.message);
+    } catch (e) {
+      setFixError(e instanceof Error ? e.message : String(e));
+      setFix((f) => (f?.state === "running" ? { ...f, state: "failed", finishedAt: Date.now() } : f));
+    } finally {
+      setStarting(false);
+    }
+  }
+
   async function startFix() {
+    if (fixMode === "cloud") return startCloudFix();
     if (!confirm(`سيتم تشغيل Claude Code على ${repo} في فرع جديد من ${baseBranch}، ويفتح Draft PR إذا وجد حل.\nمتابعة؟`)) return;
     setStarting(true);
     setFixError("");
@@ -238,12 +286,13 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
               <button className="btn primary" onClick={requestPlan} disabled={planning || !aiReady}>
                 {planning ? <span className="spin" /> : null} {plan ? "أعد التحليل" : "حلّل واقترح الحل"}
               </button>
-              <button className="btn" onClick={startFix} disabled={starting || fix?.state === "running" || !repo}>
+              <button className="btn" onClick={startFix} disabled={starting || fix?.state === "running" || !fixMode || !aiReady}>
                 {starting || fix?.state === "running" ? <span className="spin dark" /> : null} صلّحها وافتح PR
               </button>
             </div>
             {!aiReady && <p className="note">التحليل يحتاج مفتاح Claude. <a className="inline-link" href="/status">اربط مفتاحك من صفحة الحالة</a>.</p>}
-            {!repo && <p className="note">الإصلاح وفتح PR متاح من النسخة المحلية فقط.</p>}
+            {!fixMode && <p className="note">لفتح PR اربط حسابك على GitHub ومفتاح Claude من <a className="inline-link" href="/status">صفحة الحالة</a>. الدكتور يقرأ الكود من GitHub ويجهّز التعديل بنفسه.</p>}
+            {fixMode === "cloud" && !fix && <p className="note">سيقرأ الدكتور الكود من {repoName}، ويجهّز التعديل، ويفتح <b>Draft PR</b> باسمك للمراجعة. لا يدمج شيئًا.</p>}
             {planError && <p className="error-text">{planError}</p>}
             {planning && <p className="thinking"><span className="spin dark" /> {THINKING[phase]}</p>}
 
@@ -268,7 +317,11 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
                   <b>التحقق</b>
                   <ol className="steps">{plan.verification.map((s, i) => <li key={i}>{s}</li>)}</ol>
                 </div>
-                <p className="plan-foot">الثقة: {CONF_LABEL[plan.confidence]} · {plan.model} · {dateTime(plan.createdAt)}</p>
+                <p className="plan-foot">
+                  الثقة: {CONF_LABEL[plan.confidence]} · {plan.model} · {dateTime(plan.createdAt)}
+                  {plan.sources && plan.sources.length > 0 ? ` · اعتمد على ${plan.sources.length} ملفات من الكود` : " · من اللوج فقط (بدون قراءة الكود)"}
+                </p>
+                {plan.sources && plan.sources.length > 0 && <div className="meta">{plan.sources.map((f) => <span className="mono" key={f}>{f}</span>)}</div>}
               </div>
             )}
           </div>
@@ -282,11 +335,12 @@ export function TaskDrawer({ task, grafanaUrl, aiReady, repo, baseBranch, github
                   <>
                     <div className="meta">
                       <span className={`tag ${fix.state === "succeeded" ? "ok" : fix.state === "failed" ? "regressed" : "live"}`}>
-                        {fix.state === "running" ? "تعمل الآن" : fix.state === "succeeded" ? "انتهت" : "فشلت"}
+                        {fix.state === "running" ? "تعمل الآن" : fix.state === "succeeded" ? (fix.outcome ? "بلا تعديل" : "انتهت") : "فشلت"}
                       </span>
-                      <span className="mono">{fix.branch}</span>
+                      {fix.branch && <span className="mono">{fix.branch}</span>}
                     </div>
-                    {fix.prUrl && <a className="btn primary wide" href={fix.prUrl} target="_blank" rel="noreferrer">افتح الـ PR</a>}
+                    {fix.prUrl && <a className="btn primary wide" href={fix.prUrl} target="_blank" rel="noreferrer">افتح الـ PR{fix.prNumber ? ` #${fix.prNumber}` : ""} على GitHub</a>}
+                    {fix.outcome && <div className="block"><b>رأي الدكتور: لا يوجد تعديل آمن</b><p>{fix.outcome}</p></div>}
                     {fix.error && <p className="error-text">{fix.error}</p>}
                     <div className="log">{fixLog.length === 0 ? <div>…</div> : fixLog.map((l, i) => <div key={i}>{l}</div>)}</div>
                   </>

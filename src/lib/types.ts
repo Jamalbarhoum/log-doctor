@@ -62,6 +62,8 @@ export interface AiPlan {
   codeChanges: { file: string; change: string }[];
   verification: string[];
   confidence: "high" | "medium" | "low";
+  /** Source files the analysis actually read (empty when it could only see the logs). */
+  sources?: string[];
   model: string;
   createdAt: number;
 }
@@ -71,9 +73,16 @@ export type FixState = "running" | "succeeded" | "failed";
 export interface FixSession {
   state: FixState;
   branch: string;
-  worktree: string;
-  logFile: string;
+  /** "local": Claude Code in a worktree on this machine. "cloud": edits prepared through the GitHub API. */
+  mode?: "local" | "cloud";
+  worktree?: string;
+  logFile?: string;
+  /** Progress lines of a cloud fix (a local one keeps its log in `logFile`). */
+  log?: string[];
+  /** What a finished cloud fix concluded when it decided not to open a PR. */
+  outcome?: string;
   prUrl?: string;
+  prNumber?: number;
   startedAt: number;
   finishedAt?: number;
   error?: string;

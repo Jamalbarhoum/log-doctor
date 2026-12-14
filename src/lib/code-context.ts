@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "./config";
+import { frameToSource, listPaths, readFile, resolveBase, searchCode } from "./github-repo";
 import type { Task } from "./types";
 
 const run = promisify(execFile);
@@ -82,4 +83,51 @@ export async function codeContext(task: Task): Promise<Snippet[]> {
 
 export function formatContext(snippets: Snippet[]): string {
   return snippets.map((s) => `### ${s.file} (around line ${s.line})\n\`\`\`ts\n${s.code}\n\`\`\``).join("\n\n");
+}
+
+function around(rel: string, text: string, line: number): Snippet {
+  const lines = text.split("\n");
+  const from = Math.max(0, line - RADIUS);
+  const to = Math.min(lines.length, line + RADIUS);
+  return { file: rel, line, code: lines.slice(from, to).map((l, i) => `${from + i + 1}: ${l}`).join("\n") };
+}
+
+/**
+ * Same idea as codeContext, but reads the backend repo through the GitHub API, so it works on a host that has
+ * no checkout (Vercel). Stack frames first, then the controller that serves the endpoint.
+ */
+export async function remoteCodeContext(task: Task, token: string): Promise<Snippet[]> {
+  const out: Snippet[] = [];
+  try {
+    const base = await resolveBase(token);
+    const paths = new Set(await listPaths(token, base));
+    const seen = new Set<string>();
+    const frameRe = /\(?((?:\/app\/)?(?:dist\/)?src\/[\w./-]+\.(?:js|ts)):(\d+)/g;
+    for (const sample of task.samples) {
+      for (const m of sample.matchAll(frameRe)) {
+        const rel = frameToSource(m[1], paths);
+        if (!rel || seen.has(rel)) continue;
+        seen.add(rel);
+        out.push(around(rel, await readFile(token, base, rel), Number(m[2])));
+        if (out.length >= MAX_FILES) return out;
+      }
+    }
+    if (task.endpoint) {
+      const segs = task.endpoint.split(" ").pop()!.split("/").filter((s) => s && !s.startsWith(":") && !/^v\d+$/.test(s));
+      const last = segs[segs.length - 1];
+      if (last) {
+        const hits = (await searchCode(token, base, `${last} controller`)).filter((h) => /\.controller\.ts$/.test(h.path));
+        for (const h of hits) {
+          if (seen.has(h.path) || out.length >= MAX_FILES) continue;
+          seen.add(h.path);
+          const text = await readFile(token, base, h.path);
+          const idx = text.split("\n").findIndex((l) => l.includes(last));
+          out.push(around(h.path, text, idx >= 0 ? idx + 1 : 1));
+        }
+      }
+    }
+  } catch {
+    /* the analysis still works from the logs alone */
+  }
+  return out;
 }

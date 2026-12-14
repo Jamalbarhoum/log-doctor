@@ -331,6 +331,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           grafanaUrl={status.grafanaUrl}
           aiReady={status.ai}
           repo={status.repo}
+          fixMode={status.fixMode}
           baseBranch={status.baseBranch}
           github={status.github}
           repoName={status.repoName}
@@ -351,7 +352,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
-      {doctorOn && <DoctorMascot score={score} critical={sevCounts[0].n} suggestions={doctorSuggestions} />}
+      {doctorOn && <DoctorMascot score={score} critical={sevCounts[0].n} suggestions={doctorSuggestions} onOpenIssue={setSelected} />}
       {toast && <Toast message={toast} onDone={clearToast} />}
     </Ctx.Provider>
   );

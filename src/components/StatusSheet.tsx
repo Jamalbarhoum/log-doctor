@@ -17,6 +17,7 @@ export interface AppStatus {
   window: string;
   ai: boolean;
   repo: string | null;
+  fixMode: "local" | "cloud" | null;
   baseBranch: string;
   persistent: boolean;
   protected: boolean;

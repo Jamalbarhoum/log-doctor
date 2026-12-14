@@ -15,8 +15,10 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/tasks/[id]/
   if (!token) {
     return Response.json({ error: "لا يوجد مفتاح Claude. اربط مفتاحك من صفحة الحالة." }, { status: 503 });
   }
+  // With GitHub connected the analysis also reads the real source; without it, it works from the logs alone.
+  const gh = await resolveCredential(await callerEmail(req), "github");
   try {
-    const aiPlan = await generatePlan(task, token);
+    const aiPlan = await generatePlan(task, token, gh.token);
     return Response.json(await updateTask(id, { aiPlan }));
   } catch (e) {
     let message = e instanceof Error ? e.message : String(e);

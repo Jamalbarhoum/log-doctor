@@ -12,13 +12,76 @@ interface Props {
   critical: number;
   /** Things worth examining right now, e.g. the titles of the worst active issues. */
   suggestions: { label: string; query: string }[];
+  /** Opens a tracked issue (its page has the analysis and the "fix it and open a PR" button). */
+  onOpenIssue: (id: string) => void;
+}
+
+interface IssueChip {
+  id: string;
+  title: string;
+  severity: string;
+  hasPlan: boolean;
 }
 
 type Msg =
   | { id: number; role: "doc"; text: string }
   | { id: number; role: "user"; text: string }
   | { id: number; role: "report"; report: DoctorReport }
+  | { id: number; role: "issue"; issue: IssueChip }
   | { id: number; role: "error"; text: string };
+
+type NewMsg = Msg extends infer M ? (M extends { id: number } ? Omit<M, "id"> : never) : never;
+
+type ChatEvent =
+  | { t: "status"; text: string }
+  | { t: "report"; report: DoctorReport }
+  | { t: "issue"; id: string; title: string; severity: string; hasPlan: boolean }
+  | { t: "text"; text: string }
+  | { t: "error"; message: string };
+
+const QUICK = ["ما حال النظام الآن؟", "ما أخطر مشكلة حالياً؟", "هل هناك أخطاء في الدفع؟"];
+
+/** Reads a stream of JSON lines and hands every complete one to `on`. */
+async function readLines(body: ReadableStream<Uint8Array>, on: (ev: ChatEvent) => void) {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const rows = buf.split("\n");
+    buf = rows.pop() ?? "";
+    for (const row of rows) if (row.trim()) on(JSON.parse(row) as ChatEvent);
+  }
+}
+
+/** The few bits of formatting the Doctor uses: "- " bullets, **bold** and `code`. Plain React nodes, no HTML injection. */
+function Rich({ text }: { text: string }) {
+  const inline = (t: string, k: string) =>
+    t.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
+      part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <strong key={`${k}${i}`}>{part.slice(2, -2)}</strong>
+      : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={`${k}${i}`} dir="ltr">{part.slice(1, -1)}</code>
+      : part,
+    );
+  const out: React.ReactNode[] = [];
+  let list: string[] = [];
+  const flush = () => {
+    if (!list.length) return;
+    out.push(<ul key={`u${out.length}`}>{list.map((l, i) => <li key={i} dir="auto">{inline(l, `l${i}`)}</li>)}</ul>);
+    list = [];
+  };
+  text.split("\n").forEach((line, i) => {
+    const m = /^\s*[-•*]\s+(.*)$/.exec(line);
+    if (m) list.push(m[1]);
+    else {
+      flush();
+      if (line.trim()) out.push(<p key={`p${i}`} dir="auto">{inline(line, `p${i}`)}</p>);
+    }
+  });
+  flush();
+  return <div className="dr-rich">{out}</div>;
+}
 
 const WINDOWS: { key: string; label: string }[] = [
   { key: "1h", label: "ساعة" },
@@ -41,7 +104,7 @@ const SPEED = 40; // px per second while strolling
 const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const rand = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
-export function DoctorMascot({ score, critical, suggestions }: Props) {
+export function DoctorMascot({ score, critical, suggestions, onOpenIssue }: Props) {
   const [x, setX] = useState(0);
   const [dur, setDur] = useState(0);
   const [pose, setPose] = useState<DoctorPose>("idle");
@@ -56,6 +119,7 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
   const [win, setWin] = useState("6h");
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState(0);
+  const [work, setWork] = useState("");
 
   const walkerRef = useRef<HTMLDivElement>(null);
   const figRef = useRef<HTMLButtonElement>(null);
@@ -69,6 +133,8 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
   const abort = useRef<AbortController | null>(null);
   const ctx = useRef({ score, critical });
   ctx.current = { score, critical };
+  const msgsRef = useRef<Msg[]>([]);
+  msgsRef.current = msgs;
 
   const speak = useCallback((text: string, ms = 4600) => {
     const key = ++sayKey.current;
@@ -195,7 +261,7 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
     setMsgs((m) => {
       if (m.length) return m;
       const out: Msg[] = [
-        { id: idRef.current++, role: "doc", text: "السلام عليكم ورحمة الله، أنا الدكتور لوجي. تفضّل بوصف ما تودّ أن أفحصه في سجلات Grafana — كلمة من رسالة الخطأ، أو مسار طلب، أو اسم خدمة، أو رقماً تتتبّعه — وسأوافيك بتقرير مفصّل." },
+        { id: idRef.current++, role: "doc", text: "السلام عليكم ورحمة الله، أنا الدكتور لوجي. حدّثني بما يقلقك بكلماتك أنت — «ليش الحجوزات تفشل؟»، «شو صار الساعة الماضية؟» — وأنا أبحث لك في سجلات Grafana، وأحلّل ما أجده، وأقترح العلاج. وإن شئتَ أطّلع على الكود وأجهّز الإصلاح." },
       ];
       const { critical: c, score: s } = ctx.current;
       if (c > 0) out.push({ id: idRef.current++, role: "doc", text: `وللعلم، ألاحظ حالياً ${c === 1 ? "حالة حرجة نشطة" : `${c} حالات حرجة نشطة`} في النظام. إن شئتَ فابدأ بإحدى الحالات المقترحة أدناه.` });
@@ -262,8 +328,9 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
     const list = listRef.current;
     if (!list) return;
     const last = list.querySelector<HTMLElement>(".dr-msg:last-of-type");
-    // A fresh report is read from its top; everything else follows the conversation down.
-    const top = !busy && last?.classList.contains("report") ? last.offsetTop - 10 : list.scrollHeight;
+    // A fresh report or answer is read from its top (unless it is short); the rest follows the conversation down.
+    const readFromTop = !busy && (last?.classList.contains("report") || last?.classList.contains("doc"));
+    const top = readFromTop && last && last.offsetHeight > 0 ? last.offsetTop - 10 : list.scrollHeight;
     list.scrollTo({ top, behavior: "smooth" });
   }, [msgs, busy]);
 
@@ -282,25 +349,55 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
       if (q.length < 2 || busy) return;
       haptic(10);
       setInput("");
-      setMsgs((m) => [...m, { id: idRef.current++, role: "user", text: q }]);
+      const history: { role: "user" | "assistant"; content: string }[] = [
+        ...msgsRef.current.flatMap((m): { role: "user" | "assistant"; content: string }[] =>
+          m.role === "user" ? [{ role: "user", content: m.text }] : m.role === "doc" ? [{ role: "assistant", content: m.text }] : [],
+        ),
+        { role: "user", content: q },
+      ];
+      const push = (m: NewMsg) => setMsgs((list) => [...list, { ...m, id: idRef.current++ } as Msg]);
+      push({ role: "user", text: q });
       setBusy(true);
+      setWork("");
       const ac = new AbortController();
       abort.current = ac;
+      const fail = (why: string) => push({ role: "error", text: `أعتذر، لم أتمكّن من إتمام ذلك. ${why}` });
       try {
-        const res = await fetch(`/api/doctor/search?${new URLSearchParams({ q, w: windowKey })}`, { signal: ac.signal });
-        const body = (await res.json().catch(() => ({}))) as DoctorReport & { error?: string };
-        if (!res.ok || body.error) {
-          const why = res.status === 401 ? "انتهت جلستك، أعد تسجيل الدخول ثم جرّب مجدداً." : body.error ?? "تعذّر إتمام الفحص.";
-          setMsgs((m) => [...m, { id: idRef.current++, role: "error", text: `أعتذر، لم أتمكّن من إتمام الفحص. ${why}` }]);
-        } else {
-          setMsgs((m) => [...m, { id: idRef.current++, role: "report", report: body }]);
+        const res = await fetch("/api/doctor/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: history, window: windowKey }),
+          signal: ac.signal,
+        });
+        if (res.status === 503) {
+          // No Claude key connected: fall back to the plain Grafana search so the Doctor is still useful.
+          const r = await fetch(`/api/doctor/search?${new URLSearchParams({ q: q.slice(0, 120), w: windowKey })}`, { signal: ac.signal });
+          const body = (await r.json().catch(() => ({}))) as DoctorReport & { error?: string };
+          if (!r.ok || body.error) fail(r.status === 401 ? "انتهت جلستك، أعد تسجيل الدخول." : body.error ?? "تعذّر الفحص.");
+          else {
+            push({ role: "doc", text: "الذكاء الاصطناعي غير مربوط الآن، فأكتفي بالبحث المباشر في السجلات. اربط مفتاح Claude من صفحة الحالة لأحادثك وأحلّل لك ما أجده." });
+            push({ role: "report", report: body });
+          }
+          return;
         }
+        if (!res.ok || !res.body) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          fail(res.status === 401 ? "انتهت جلستك، أعد تسجيل الدخول ثم جرّب مجدداً." : body.error ?? "حدث خطأ غير متوقع.");
+          return;
+        }
+        await readLines(res.body, (ev) => {
+          if (ev.t === "status") setWork(ev.text);
+          else if (ev.t === "report") push({ role: "report", report: ev.report });
+          else if (ev.t === "issue") {
+            setMsgs((list) => (list.some((m) => m.role === "issue" && m.issue.id === ev.id) ? list : [...list, { id: idRef.current++, role: "issue", issue: ev }]));
+          } else if (ev.t === "text") push({ role: "doc", text: ev.text });
+          else if (ev.t === "error") fail(ev.message);
+        });
       } catch (e) {
-        if ((e as Error).name !== "AbortError") {
-          setMsgs((m) => [...m, { id: idRef.current++, role: "error", text: "أعتذر، انقطع الاتصال أثناء الفحص. يُرجى المحاولة مرة أخرى." }]);
-        }
+        if ((e as Error).name !== "AbortError") fail("انقطع الاتصال أثناء الفحص. يُرجى المحاولة مرة أخرى.");
       } finally {
         setBusy(false);
+        setWork("");
         inputRef.current?.focus({ preventScroll: true });
       }
     },
@@ -333,7 +430,7 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
                 </div>
                 <div className="dr-id">
                   <b>الدكتور لوجي</b>
-                  <span><i className={`dr-live ${busy ? "busy" : ""}`} />{busy ? "يفحص الآن…" : "استشاري تشخيص السجلات · متصل بـ Grafana"}</span>
+                  <span><i className={`dr-live ${busy ? "busy" : ""}`} />{busy ? "يعمل على سؤالك…" : "استشاري تشخيص السجلات · Claude + Grafana"}</span>
                 </div>
                 <button className="dr-x" onClick={close} aria-label="إغلاق">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
@@ -344,7 +441,15 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
                 {msgs.map((m) => (
                   <div key={m.id} className={`dr-msg ${m.role}`}>
                     {m.role === "report" ? (
-                      <Report r={m.report} onDeeper={m.report.window === "7d" ? undefined : () => { setWin("7d"); void ask(m.report.query, "7d"); }} />
+                      <Report r={m.report} onDeeper={m.report.window === "7d" ? undefined : () => { setWin("7d"); void ask(`افحص «${m.report.query}» لمدة 7 أيام وقارنها بما سبق`, "7d"); }} />
+                    ) : m.role === "issue" ? (
+                      <button className="dr-issue" onClick={() => { close(); onOpenIssue(m.issue.id); }}>
+                        <span className={`dr-lv ${m.issue.severity === "critical" ? "critical" : m.issue.severity === "high" ? "error" : "warn"}`}>{m.issue.severity === "critical" ? "حرج" : m.issue.severity === "high" ? "عالٍ" : m.issue.severity === "medium" ? "متوسط" : "منخفض"}</span>
+                        <span className="t" dir="auto">{m.issue.title}</span>
+                        <em>{m.issue.hasPlan ? "افتح التحليل والإصلاح ›" : "افتح الحالة ›"}</em>
+                      </button>
+                    ) : m.role === "doc" ? (
+                      <Rich text={m.text} />
                     ) : (
                       <p>{m.text}</p>
                     )}
@@ -354,16 +459,19 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
                   <div className="dr-msg doc busy">
                     <p>
                       <svg className="dr-ecg" viewBox="0 0 80 22" aria-hidden><path d="M0 11h18l4-8 6 16 5-12 4 4h43" /></svg>
-                      {PHASES[phase]}
+                      {work || PHASES[phase]}
                     </p>
                   </div>
                 )}
-                {!busy && msgs.length <= 2 && suggestions.length > 0 && (
+                {!busy && msgs.length <= 2 && (
                   <div className="dr-sugg">
-                    <span>حالات مقترحة للفحص</span>
+                    <span>جرّب أن تسألني</span>
                     <div>
                       {suggestions.map((s) => (
-                        <button key={s.query} dir="auto" onClick={() => void ask(s.query)} title={s.query}>{s.label}</button>
+                        <button key={s.query} dir="auto" onClick={() => void ask(`افحص «${s.query}» وأخبرني ما السبب وماذا أفعل`)} title={s.query}>{s.label}</button>
+                      ))}
+                      {QUICK.map((q) => (
+                        <button key={q} onClick={() => void ask(q)}>{q}</button>
                       ))}
                     </div>
                   </div>
@@ -371,7 +479,7 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
               </div>
 
               <form className="dr-form" onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
-                <div className="dr-wins" role="radiogroup" aria-label="مدة الفحص">
+                <div className="dr-wins" role="radiogroup" aria-label="مدة البحث في السجلات">
                   {WINDOWS.map((w) => (
                     <button type="button" key={w.key} role="radio" aria-checked={win === w.key} className={win === w.key ? "on" : ""} onClick={() => setWin(w.key)}>
                       {w.label}
@@ -384,13 +492,13 @@ export function DoctorMascot({ score, critical, suggestions }: Props) {
                     ref={inputRef}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
-                    placeholder="صِف الحالة: كلمة، مسار، رقم طلب…"
-                    maxLength={120}
-                    enterKeyHint="search"
+                    placeholder="اسأل الدكتور أو اطلب منه فحصًا وتحليلاً…"
+                    maxLength={600}
+                    enterKeyHint="send"
                     autoComplete="off"
-                    aria-label="ابحث في سجلات Grafana"
+                    aria-label="اكتب للدكتور"
                   />
-                  <button className="dr-go" type="submit" disabled={busy || input.trim().length < 2}>{busy ? <span className="spin" /> : "افحص"}</button>
+                  <button className="dr-go" type="submit" disabled={busy || input.trim().length < 2}>{busy ? <span className="spin" /> : "أرسل"}</button>
                 </div>
               </form>
             </section>

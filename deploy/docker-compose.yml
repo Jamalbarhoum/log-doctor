@@ -9,9 +9,13 @@ services:
     image: log-doctor:current
     restart: unless-stopped
     env_file:
-      - production.env
       # Secrets, created once on the server and never synced (see deploy/README.md).
       - .env
+      # Last, so the settings kept in git win over a stray copy in .env.
+      - production.env
+    environment:
+      # Fixing through a local Claude Code checkout cannot work in the container; fixes go through GitHub.
+      BACKEND_REPO_PATH: ""
     volumes:
       - data:/app/data
     networks:

@@ -73,6 +73,11 @@ jobs:
           if [[ ! -f /opt/log-doctor/.env ]]; then
             echo "::error::/opt/log-doctor/.env is missing on the server: add the secrets first (deploy/README.md)"; exit 1
           fi
+          # Docker uses the last line of a repeated key, so a pasted empty copy would silently win.
+          dupes=$(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' /opt/log-doctor/.env | sort | uniq -d | tr -d '=' | xargs)
+          if [[ -n "$dupes" ]]; then
+            echo "::error::/opt/log-doctor/.env sets these more than once: $dupes. Keep one line each."; exit 1
+          fi
           for name in AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
             grep -qE "^$name=.+" /opt/log-doctor/.env || { echo "::error::$name is empty in /opt/log-doctor/.env, so the app would run without sign-in"; exit 1; }
           done
@@ -108,6 +113,18 @@ jobs:
           done
           echo "::error::$PUBLIC_URL/login did not answer 200 (DNS record, or the Caddy site in the Observability repo?)"
           exit 1
+
+      # The API must refuse a caller without a session; otherwise take the app down rather than leave it open.
+      - name: Check sign-in is enforced
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$PUBLIC_URL/api/status" || echo 000)
+          if [[ "$code" != "401" ]]; then
+            ssh monitor 'cd /opt/log-doctor && docker compose stop'
+            echo "::error::$PUBLIC_URL/api/status answered $code without a session, so the app was stopped. Check the sign-in keys in /opt/log-doctor/.env."
+            exit 1
+          fi
+          echo "Sign-in is enforced"
 
       - name: Logs
         if: failure() && steps.secrets.outputs.ready == 'true'

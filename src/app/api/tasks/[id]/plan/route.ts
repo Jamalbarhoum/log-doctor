@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { NextRequest } from "next/server";
 import { AiUnavailableError, generatePlan } from "@/lib/ai";
-import { callerEmail, resolveCredential } from "@/lib/user-creds";
+import { badKey, callerEmail, resolveCredential } from "@/lib/user-creds";
 import { getTask, updateTask } from "@/lib/store";
 
 export const maxDuration = 300;
@@ -11,7 +11,10 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/tasks/[id]/
   const task = await getTask(id);
   if (!task) return Response.json({ error: "Task not found" }, { status: 404 });
   // The caller's own Claude key is used first (so usage is billed to them); the team key is the fallback.
-  const { token } = await resolveCredential(await callerEmail(req), "anthropic");
+  const resolved = await resolveCredential(await callerEmail(req), "anthropic");
+  const { token } = resolved;
+  const bad = badKey(resolved, "anthropic");
+  if (bad) return Response.json({ error: bad }, { status: 422 });
   if (!token) {
     return Response.json({ error: "لا يوجد مفتاح Claude. اربط مفتاحك من صفحة الحالة." }, { status: 503 });
   }

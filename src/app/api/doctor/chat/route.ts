@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { NextRequest } from "next/server";
 import { chat, type ChatTurn } from "@/lib/doctor-chat";
 import { DOCTOR_WINDOWS } from "@/lib/doctor-search";
-import { allow, callerEmail, resolveCredential, sameOrigin } from "@/lib/user-creds";
+import { allow, badKey, callerEmail, resolveCredential, sameOrigin } from "@/lib/user-creds";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -23,6 +23,8 @@ export async function POST(req: NextRequest) {
 
   const email = await callerEmail(req);
   const [ai, gf, gh] = await Promise.all([resolveCredential(email, "anthropic"), resolveCredential(email, "grafana"), resolveCredential(email, "github")]);
+  const bad = badKey(ai, "anthropic");
+  if (bad) return Response.json({ error: bad }, { status: 422 });
   if (!ai.token) return Response.json({ error: "لا يوجد مفتاح Claude مربوط." }, { status: 503 });
   if (!allow(`${email ?? "anon"}:chat`, 15)) return Response.json({ error: "رسائل كثيرة خلال دقيقة، انتظر قليلاً." }, { status: 429 });
 

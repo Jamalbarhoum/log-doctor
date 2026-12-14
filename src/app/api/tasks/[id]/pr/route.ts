@@ -3,7 +3,7 @@ import { appOrigin } from "@/app/api/auth/origin";
 import { CLOUD_FIX_STALE_MS, cloudFix } from "@/lib/cloud-fix";
 import { githubEnabled } from "@/lib/github";
 import { getTask, updateTask } from "@/lib/store";
-import { allow, callerEmail, resolveCredential, sameOrigin } from "@/lib/user-creds";
+import { allow, badKey, callerEmail, resolveCredential, sameOrigin } from "@/lib/user-creds";
 import type { FixSession, Task } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!sameOrigin(req)) return Response.json({ error: "Forbidden" }, { status: 403 });
   const email = await callerEmail(req);
   const [ai, gh] = await Promise.all([resolveCredential(email, "anthropic"), resolveCredential(email, "github")]);
+  const bad = badKey(ai, "anthropic") ?? badKey(gh, "github");
+  if (bad) return Response.json({ error: bad }, { status: 422 });
   if (!ai.token) return Response.json({ error: "لا يوجد مفتاح Claude. اربط مفتاحك من صفحة الحالة." }, { status: 503 });
   if (!githubEnabled(gh.token) || !gh.token) return Response.json({ error: "اربط حسابك على GitHub من صفحة الحالة ليتمكّن الدكتور من فتح PR." }, { status: 503 });
   if (!allow(`${email ?? "anon"}:pr`, 3)) return Response.json({ error: "محاولات كثيرة، انتظر دقيقة." }, { status: 429 });

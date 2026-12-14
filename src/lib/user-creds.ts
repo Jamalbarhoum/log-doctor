@@ -31,6 +31,19 @@ export async function resolveCredential(email: string | null, service: Service):
   return team ? { token: team, source: "team" } : { token: null, source: null };
 }
 
+const LABEL: Record<Service, string> = { anthropic: "Claude", github: "GitHub", grafana: "Grafana" };
+
+/**
+ * A key pasted with an Arabic keyboard layout (or with a stray space) breaks every request with a cryptic
+ * "ByteString" error. Say what is wrong and where to fix it instead.
+ */
+export function badKey(r: Resolved, service: Service): string | null {
+  if (!r.token || !/[^\x21-\x7e]/.test(r.token)) return null;
+  return r.source === "team"
+    ? `مفتاح ${LABEL[service]} المشترك على الخادم يحتوي حروفًا غير إنجليزية أو مسافات (غالبًا لُصق بلوحة مفاتيح عربية). أعد ضبطه في إعدادات Vercel (Environment Variables) بالإنجليزية فقط.`
+    : `مفتاح ${LABEL[service]} الذي ربطته يحتوي حروفًا غير إنجليزية أو مسافات (غالبًا لُصق بلوحة مفاتيح عربية). افصله من صفحة الحالة ثم الصقه من جديد.`;
+}
+
 /** True for same-site requests only; blocks other websites from driving the credential endpoints. */
 export function sameOrigin(req: NextRequest): boolean {
   const origin = req.headers.get("origin");

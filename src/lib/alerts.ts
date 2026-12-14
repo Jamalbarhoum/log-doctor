@@ -1,4 +1,5 @@
 import { SEVERITY_META } from "./categories";
+import { authEnabled } from "./auth";
 import { config } from "./config";
 import { hostIsLogging } from "./grafana";
 import { sendPush, type PushMessage } from "./push";
@@ -72,6 +73,12 @@ export interface CheckResult {
  * match their severities, and alert when the server stops / comes back.
  */
 export async function runCheck(opts: { simulate?: boolean } = {}): Promise<CheckResult> {
+  // The scheduled check has no signed-in person, and there is no shared Grafana token any more: with sign-in on
+  // there is nothing real it could read (and it must never write demo data into the shared store).
+  if (authEnabled()) {
+    const subs = Object.keys((await getStore()).push ?? {}).length;
+    return { issues: 0, newAlerts: 0, delivered: 0, healthy: true, reason: "التنبيهات المجدولة متوقفة: لا يوجد مفتاح Grafana مشترك", subscribers: subs };
+  }
   const store = await scan();
   const before = (await getStore()).alerts;
   const state: AlertState = before ? structuredClone(before) : { notified: {}, downCount: 0 };

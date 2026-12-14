@@ -1,4 +1,5 @@
 import { generatePlan } from "./ai";
+import { authEnabled } from "./auth";
 import { runAgent, type AgentTool } from "./agent";
 import { CATEGORY_META, SEVERITY_META } from "./categories";
 import { DOCTOR_WINDOWS, examine, type DoctorReport } from "./doctor-search";
@@ -113,6 +114,7 @@ export async function chat(o: {
       },
       label: (i) => `أفحص السجلات عن «${String(i.query).slice(0, 48)}»`,
       run: async (i) => {
+        if (!o.grafanaToken && authEnabled()) throw new Error("This person has not connected their Grafana account, so no logs can be read. Tell them to connect it from the Status page (no shared key exists).");
         if (++searches > 4) throw new Error("Search limit for one question reached. Answer with what you have.");
         const r = await examine(String(i.query ?? "").slice(0, 120), windowOf(i.window ?? o.window), o.grafanaToken);
         emit({ t: "report", report: r });

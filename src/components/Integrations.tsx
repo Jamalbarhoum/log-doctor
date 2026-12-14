@@ -44,7 +44,7 @@ const INFO: Record<Svc, { name: string; tag: string; what: string; placeholder: 
   grafana: {
     name: "Grafana",
     tag: "قراءة اللوجز بصلاحياتك",
-    what: "نتأكد أن إيميلك مسجّل في Grafana ثم نربطه، دون أي مفتاح. القراءة تتم بحساب الخدمة المشترك.",
+    what: "اربط توكن Grafana الخاص بك لتُعرض السجلات بصلاحياتك أنت. لا يوجد مفتاح مشترك، ومن لم يربط لا يرى بيانات.",
     placeholder: "glsa_…",
     url: "https://grafana.cleanlife.tech/org/serviceaccounts",
     urlLabel: "افتح Service Accounts",

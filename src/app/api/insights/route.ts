@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { config } from "@/lib/config";
+import { authEnabled } from "@/lib/auth";
+import { GRAFANA_REQUIRED } from "@/lib/grafana-access";
 import { callerEmail, resolveCredential } from "@/lib/user-creds";
 import { fetchInsights, type Insights } from "@/lib/grafana";
 
@@ -33,7 +34,7 @@ function demo(): Insights {
 export async function GET(req: NextRequest) {
   const email = await callerEmail(req);
   const { token, source } = await resolveCredential(email, "grafana");
-  if (!token) return Response.json(demo());
+  if (!token) return authEnabled() ? Response.json({ error: GRAFANA_REQUIRED }, { status: 403 }) : Response.json(demo());
   // Team numbers are shared; a person's own token gets its own cache so nobody sees another's view.
   const k = source === "user" ? `u:${email}` : "team";
   const hit = cache.get(k);

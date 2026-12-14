@@ -40,7 +40,7 @@ export function authEnabled(): boolean {
 
 /** True when real credentials are configured, so the app must not run unprotected. */
 export function hasSecrets(): boolean {
-  return Boolean(env("GRAFANA_TOKEN") || env("ANTHROPIC_API_KEY"));
+  return Boolean(env("ANTHROPIC_API_KEY"));
 }
 
 function secret(): string {

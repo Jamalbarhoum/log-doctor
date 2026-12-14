@@ -14,14 +14,14 @@ export async function GET(req: NextRequest) {
   const team = {
     anthropic: config.hasAnthropic,
     github: Boolean(config.githubToken),
-    grafana: Boolean(config.grafanaToken),
+    grafana: false, // no shared Grafana key
   };
   return Response.json({
     email,
     repo: config.githubRepo,
     // Ways to connect without pasting a key.
     oauth: { github: githubOAuthEnabled() },
-    account: { grafana: Boolean(config.grafanaToken) },
+    account: { grafana: false },
     grafanaHost: new URL(config.grafanaUrl).host,
     services: SERVICES.map((s) => ({ service: s, mine: (mine as Record<string, unknown>)[s] ?? null, team: team[s] })),
   });

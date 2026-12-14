@@ -14,7 +14,8 @@ function parseWindow(raw: string): number {
 
 export const config = {
   grafanaUrl: env("GRAFANA_URL", "https://grafana.cleanlife.tech").replace(/\/$/, ""),
-  grafanaToken: env("GRAFANA_TOKEN"),
+  /** Deliberately empty: there is no shared Grafana token. Each person connects their own (see grafana-access.ts). */
+  grafanaToken: "",
   grafanaOrgId: env("GRAFANA_ORG_ID", "2"),
   dashboardUid: env("GRAFANA_DASHBOARD_UID", "cleanlife-logs"),
   host: env("GRAFANA_HOST", "booking-prod"),

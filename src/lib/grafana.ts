@@ -40,7 +40,7 @@ export async function grafana<T>(pathname: string, token: string = config.grafan
   // extra text otherwise fails with an unreadable ByteString error.
   if (/[^\x21-\x7e]/.test(token)) {
     throw new GrafanaError(
-      "GRAFANA_TOKEN فيه حروف غير صحيحة (عربي أو مسافات). التوكن الصحيح يبدأ بـ glsa_ وكله حروف إنجليزية وأرقام — صحّحه في Vercel وأعد النشر.",
+      "توكن Grafana فيه حروف غير صحيحة (عربي أو مسافات). التوكن الصحيح يبدأ بـ glsa_ وكله حروف إنجليزية وأرقام — افصله من صفحة الحالة والصقه من جديد.",
     );
   }
   const res = await fetch(`${config.grafanaUrl}${pathname}`, {
@@ -56,7 +56,7 @@ export async function grafana<T>(pathname: string, token: string = config.grafan
     const body = await res.text().catch(() => "");
     const hint =
       res.status === 401 || res.status === 403
-        ? " — check GRAFANA_TOKEN and that the service account can read org " + config.grafanaOrgId
+        ? " — your Grafana token was refused or cannot read org " + config.grafanaOrgId
         : "";
     throw new GrafanaError(`Grafana ${res.status} on ${pathname}${hint}. ${body.slice(0, 200)}`, res.status);
   }
@@ -163,7 +163,7 @@ export type Membership = "member" | "not_member" | "unknown";
  * org users (403) or no token is configured, so the caller can fall back to the domain rule.
  */
 export async function grafanaMembership(email: string): Promise<{ result: Membership; reason?: string }> {
-  if (!config.grafanaToken) return { result: "unknown", reason: "no GRAFANA_TOKEN" };
+  if (!config.grafanaToken) return { result: "unknown", reason: "no shared Grafana token" };
   const want = email.toLowerCase();
   try {
     const data = await grafana<{ orgUsers?: { email?: string; login?: string }[] }>(

@@ -22,7 +22,6 @@ https://docker-log.cleanlife.tech (the site block lives in the Observability rep
    AUTH_SECRET=            # openssl rand -hex 32
    GOOGLE_CLIENT_ID=
    GOOGLE_CLIENT_SECRET=
-   GRAFANA_TOKEN=
    ANTHROPIC_API_KEY=
    VAPID_PUBLIC_KEY=       # keep the current pair, or phones must subscribe again
    VAPID_PRIVATE_KEY=

@@ -20,11 +20,11 @@ export function scanGap(used: number): number {
 }
 
 async function doScan(token?: string): Promise<Store> {
-  const demo = !(config.grafanaToken || token);
+  const demo = !token;
   try {
     const { lines, query } = demo
-      ? { lines: demoLogs(config.windowMs), query: "(demo data — set GRAFANA_TOKEN to read real logs)" }
-      : await fetchLogs(config.grafanaToken ? undefined : token);
+      ? { lines: demoLogs(config.windowMs), query: "(demo data — connect your Grafana account to read real logs)" }
+      : await fetchLogs(token);
     const { issues, problemLines } = analyze(lines, config.windowMs);
     const info: ScanInfo = {
       at: Date.now(),
@@ -58,7 +58,7 @@ async function doScan(token?: string): Promise<Store> {
 }
 
 /** Runs one scan; concurrent callers share the scan already in flight. */
-/** `token` is a signed-in person's own Grafana token; it is used only when the server has no team token. */
+/** `token` is the signed-in person's own Grafana token; without one only a local demo run gets synthetic data. */
 export function scan(token?: string): Promise<Store> {
   running ??= (async () => {
     const { last, used } = await scanGate();

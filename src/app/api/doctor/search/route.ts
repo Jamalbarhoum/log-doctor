@@ -1,4 +1,6 @@
 import type { NextRequest } from "next/server";
+import { authEnabled } from "@/lib/auth";
+import { GRAFANA_REQUIRED } from "@/lib/grafana-access";
 import { DOCTOR_WINDOWS, examine, type DoctorReport } from "@/lib/doctor-search";
 import { callerEmail, resolveCredential } from "@/lib/user-creds";
 
@@ -17,6 +19,7 @@ export async function GET(req: NextRequest) {
 
   const email = await callerEmail(req);
   const { token, source } = await resolveCredential(email, "grafana");
+  if (!token && authEnabled()) return Response.json({ error: GRAFANA_REQUIRED }, { status: 403 });
   const key = `${source === "user" ? email : "team"}|${w}|${q.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return Response.json(hit.data);

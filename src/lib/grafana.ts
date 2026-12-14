@@ -205,3 +205,92 @@ export async function hostIsLogging(minutes: number): Promise<boolean> {
   const data = await grafana<{ data: { result: LokiStream[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
   return data.data.result.some((s) => s.values.length > 0);
 }
+
+export interface Insights {
+  at: number;
+  source: "grafana" | "demo";
+  buckets: number;
+  /** All log lines per time bucket (oldest first) and the share that look like problems. */
+  volume: number[];
+  errors: number[];
+  byContainer: { name: string; total: number; errors: number }[];
+  /** When the host last wrote any line, and how long Grafana took to answer. */
+  lastLogAt: number | null;
+  latencyMs: number;
+}
+
+const INSIGHT_BUCKETS = 24;
+
+interface MatrixSeries {
+  metric: Record<string, string>;
+  values: [number, string][];
+}
+
+/**
+ * Whole-volume numbers straight from Loki (not just problem lines): how much the host logs, how much of it
+ * is trouble, and which container is noisiest. Two metric queries plus one freshness probe.
+ */
+export async function fetchInsights(): Promise<Insights> {
+  const t0 = Date.now();
+  const { uid, expr } = await resolveQuery();
+  const selector = expr.match(/\{[^}]*\}/)?.[0] ?? `{host="${config.host}"}`;
+  const stepSec = Math.max(60, Math.round(config.windowMs / INSIGHT_BUCKETS / 1000));
+  const end = Date.now();
+  const start = end - config.windowMs;
+  const run = async (q: string) => {
+    const qs = new URLSearchParams({
+      query: q,
+      start: (BigInt(start) * 1_000_000n).toString(),
+      end: (BigInt(end) * 1_000_000n).toString(),
+      step: String(stepSec),
+    });
+    const d = await grafana<{ data: { result: MatrixSeries[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
+    return d.data.result;
+  };
+  const range = `${stepSec}s`;
+  const [all, bad, last] = await Promise.all([
+    run(`sum by (container) (count_over_time(${selector}[${range}]))`),
+    run(`sum by (container) (count_over_time(${selector} ${PROBLEM_FILTER} [${range}]))`),
+    (async () => {
+      const qs = new URLSearchParams({
+        query: selector,
+        start: (BigInt(end - 60 * 60_000) * 1_000_000n).toString(),
+        end: (BigInt(end) * 1_000_000n).toString(),
+        limit: "1",
+        direction: "backward",
+      });
+      const d = await grafana<{ data: { result: LokiStream[] } }>(`/api/datasources/proxy/uid/${uid}/loki/api/v1/query_range?${qs}`);
+      const ns = d.data.result.flatMap((s) => s.values.map((v) => BigInt(v[0]))).sort((a, b) => (a < b ? 1 : -1))[0];
+      return ns ? Number(ns / 1_000_000n) : null;
+    })(),
+  ]);
+  const fold = (series: MatrixSeries[]) => {
+    const out = new Array<number>(INSIGHT_BUCKETS).fill(0);
+    const per = new Map<string, number>();
+    for (const s of series) {
+      const name = s.metric.container || "—";
+      for (const [ts, v] of s.values) {
+        const b = Math.min(INSIGHT_BUCKETS - 1, Math.max(0, Math.floor(((ts * 1000 - start) / config.windowMs) * INSIGHT_BUCKETS)));
+        out[b] += Number(v);
+        per.set(name, (per.get(name) ?? 0) + Number(v));
+      }
+    }
+    return { out, per };
+  };
+  const a = fold(all);
+  const b = fold(bad);
+  const byContainer = [...a.per.entries()]
+    .map(([name, total]) => ({ name, total: Math.round(total), errors: Math.round(b.per.get(name) ?? 0) }))
+    .sort((x, y) => y.total - x.total)
+    .slice(0, 8);
+  return {
+    at: Date.now(),
+    source: "grafana",
+    buckets: INSIGHT_BUCKETS,
+    volume: a.out.map(Math.round),
+    errors: b.out.map(Math.round),
+    byContainer,
+    lastLogAt: last,
+    latencyMs: Date.now() - t0,
+  };
+}

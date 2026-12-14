@@ -55,7 +55,7 @@ export function Backdrop({ score, counts }: Props) {
 
     const target = () => {
       const c = live.current.counts;
-      const scale = (n: number, cap: number) => Math.min(cap, Math.ceil(Math.sqrt(n) * 1.6));
+      const scale = (n: number, cap: number) => Math.min(cap, Math.ceil(Math.sqrt(n) * 1.1));
       return {
         critical: scale(c.critical, 8),
         high: scale(c.high, 12),
@@ -67,8 +67,8 @@ export function Backdrop({ score, counts }: Props) {
     const spawn = (sev: Sev): Node => ({
       x: Math.random() * w,
       y: Math.random() * h,
-      vx: (Math.random() - 0.5) * 0.22,
-      vy: (Math.random() - 0.5) * 0.22,
+      vx: (Math.random() - 0.5) * 0.1,
+      vy: (Math.random() - 0.5) * 0.1,
       r: sev === "critical" ? 3.6 : sev === "high" ? 3 : sev === "medium" ? 2.4 : 1.8,
       sev,
       phase: Math.random() * Math.PI * 2,
@@ -119,19 +119,19 @@ export function Backdrop({ score, counts }: Props) {
       const hue: [number, number, number] = sc >= 80 ? [47, 138, 95] : sc >= 55 ? [217, 161, 22] : sc >= 30 ? [238, 122, 43] : [224, 72, 77];
 
       // dotted grid
-      ctx.fillStyle = "rgba(28,26,23,.10)";
+      ctx.fillStyle = "rgba(28,26,23,.055)";
       const gap = 36;
       for (let x = gap / 2; x < w; x += gap) for (let y = gap / 2; y < h; y += gap) ctx.fillRect(x, y, 1.4, 1.4);
 
       // radar sweep (a soft vertical beam crossing the page)
-      sweepX = (sweepX + dt * (0.05 + danger * 0.06)) % (w + 400);
+      sweepX = (sweepX + dt * (0.018 + danger * 0.02)) % (w + 400);
       const sx = w - sweepX + 200; // right → left, matching RTL reading direction
       const beamGrad = ctx.createLinearGradient(sx - 220, 0, sx, 0);
       beamGrad.addColorStop(0, `rgba(${hue.join(",")},0)`);
-      beamGrad.addColorStop(1, `rgba(${hue.join(",")},.11)`);
+      beamGrad.addColorStop(1, `rgba(${hue.join(",")},.05)`);
       ctx.fillStyle = beamGrad;
       ctx.fillRect(sx - 220, 0, 220, h);
-      ctx.fillStyle = `rgba(${hue.join(",")},.28)`;
+      ctx.fillStyle = `rgba(${hue.join(",")},.1)`;
       ctx.fillRect(sx - 1, 0, 1.5, h);
 
       // drifting nodes + threads
@@ -151,7 +151,7 @@ export function Backdrop({ score, counts }: Props) {
           const d = Math.hypot(a.x - b.x, a.y - b.y);
           if (d > 190) continue;
           const c = COLORS[a.r >= b.r ? a.sev : b.sev];
-          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - d / 190) * 0.22})`;
+          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - d / 190) * 0.12})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
@@ -161,23 +161,23 @@ export function Backdrop({ score, counts }: Props) {
       }
       for (const n of nodes) {
         const c = COLORS[n.sev];
-        const hit = Math.abs(n.x - sx) < 140 ? 1 - Math.abs(n.x - sx) / 140 : 0; // lights up as the beam passes
-        const pulse = 0.5 + 0.5 * Math.sin(tt * 1.6 + n.phase);
-        const rr = n.r * (1 + pulse * 0.25 + hit * 0.7);
-        const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, rr * 7);
-        g.addColorStop(0, `rgba(${c.join(",")},${0.32 + hit * 0.4})`);
+        const hit = (Math.abs(n.x - sx) < 140 ? 1 - Math.abs(n.x - sx) / 140 : 0) * 0.5; // lights up as the beam passes
+        const pulse = 0.5 + 0.5 * Math.sin(tt * 0.6 + n.phase);
+        const rr = n.r * (1 + pulse * 0.12 + hit * 0.4);
+        const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, rr * 6);
+        g.addColorStop(0, `rgba(${c.join(",")},${0.16 + hit * 0.25})`);
         g.addColorStop(1, `rgba(${c.join(",")},0)`);
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(n.x, n.y, rr * 7, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y, rr * 6, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = `rgba(${c.join(",")},.85)`;
+        ctx.fillStyle = `rgba(${c.join(",")},.5)`;
         ctx.beginPath();
         ctx.arc(n.x, n.y, rr, 0, Math.PI * 2);
         ctx.fill();
         if (n.sev === "critical") {
-          const ring = (tt * 0.7 + n.phase) % 1;
-          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - ring) * 0.5})`;
+          const ring = (tt * 0.25 + n.phase) % 1;
+          ctx.strokeStyle = `rgba(${c.join(",")},${(1 - ring) * 0.22})`;
           ctx.beginPath();
           ctx.arc(n.x, n.y, rr + ring * 34, 0, Math.PI * 2);
           ctx.stroke();
@@ -188,28 +188,25 @@ export function Backdrop({ score, counts }: Props) {
       const base = h - 70;
       const amp = 22 + danger * 34;
       const period = 520 - danger * 220; // px per beat, shorter when unhealthy
-      const speed = 0.09 + danger * 0.13;
+      const speed = 0.03 + danger * 0.05;
       const phaseShift = (now * speed) % period;
       ctx.beginPath();
       for (let x = 0; x <= w; x += 3) {
         // right → left travel
         const p = (((w - x) + phaseShift) % period) / period;
-        const jitter = danger > 0.5 ? Math.sin(x * 0.9 + tt * 30) * danger * 1.4 : 0;
+        const jitter = danger > 0.5 ? 0 : 0;
         const y = base - beat(p) * amp + jitter;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       const lg = ctx.createLinearGradient(0, 0, w, 0);
       lg.addColorStop(0, `rgba(${hue.join(",")},.0)`);
-      lg.addColorStop(0.5, `rgba(${hue.join(",")},.34)`);
+      lg.addColorStop(0.5, `rgba(${hue.join(",")},.15)`);
       lg.addColorStop(1, `rgba(${hue.join(",")},.0)`);
       ctx.strokeStyle = lg;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.6;
       ctx.lineJoin = "round";
-      ctx.shadowColor = `rgba(${hue.join(",")},.5)`;
-      ctx.shadowBlur = 10;
       ctx.stroke();
-      ctx.shadowBlur = 0;
 
       raf = requestAnimationFrame(draw);
     };

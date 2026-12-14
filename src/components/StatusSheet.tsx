@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Me { via: "google"; email: string | null; name: string | null; picture: string | null }
 import type { ScanInfo } from "@/lib/types";
@@ -34,7 +34,6 @@ interface Props {
   auto: boolean;
   onAuto: (v: boolean) => void;
   pwa: { canInstall: boolean; install: () => Promise<boolean>; standalone: boolean; ios: boolean };
-  onClose: () => void;
 }
 
 const gb = (n: number) => (n / 1024 ** 3).toFixed(n < 1024 ** 3 ? 2 : 1);
@@ -68,24 +67,12 @@ function Row({ ok, title, good, bad }: { ok: boolean; title: string; good: strin
   );
 }
 
-export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props) {
-  const [closing, setClosing] = useState(false);
+export function StatusView({ status, scan, auto, onAuto, pwa }: Props) {
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {
     void fetch("/api/auth/me").then((r) => r.json()).then(setMe).catch(() => undefined);
   }, []);
-  const close = useCallback(() => {
-    setClosing(true);
-    setTimeout(onClose, 300);
-  }, [onClose]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
-
   const down = Boolean(status.serverDown);
   const scanError = Boolean(scan?.error);
 
@@ -95,17 +82,8 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
   }
 
   return (
-    <>
-      <div className={`drawer-bg ${closing ? "closing" : ""}`} onClick={close} />
-      <aside className={`drawer sheet-narrow ${closing ? "closing" : ""}`} role="dialog" aria-label="الحالة والإعدادات">
-        <div className="grab" onClick={close} />
-        <div className="drawer-head">
-          <div className="drawer-bar">
-            <h2>الحالة والإعدادات</h2>
-            <button className="close" onClick={close}>إغلاق</button>
-          </div>
-        </div>
-        <div className="drawer-body status-body">
+    <div className="status-body status-cols">
+        <div className="col">
           {me && (
             <div className="profile">
               {me.picture ? <img src={me.picture} alt="" referrerPolicy="no-referrer" /> : <span className="me-av">{(me.name ?? me.email ?? "؟").slice(0, 1)}</span>}
@@ -148,6 +126,8 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
             {status.repo && <Row ok title="الإصلاح التلقائي" good={`يفتح PR على ${status.baseBranch}`} bad="" />}
           </div>
 
+        </div>
+        <div className="col">
           <NotificationCenter status={status} />
 
           <h4 className="group-title">التحديث</h4>
@@ -189,7 +169,6 @@ export function StatusSheet({ status, scan, auto, onAuto, pwa, onClose }: Props)
             <button className="logout" onClick={logout}>تسجيل الخروج</button>
           )}
         </div>
-      </aside>
-    </>
+    </div>
   );
 }

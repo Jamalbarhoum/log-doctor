@@ -15,6 +15,8 @@ interface Data {
   email: string;
   repo: string;
   grafanaHost: string;
+  oauth: { github: boolean };
+  account: { grafana: boolean };
   services: Item[];
 }
 
@@ -22,7 +24,7 @@ const INFO: Record<Svc, { name: string; tag: string; what: string; placeholder: 
   anthropic: {
     name: "Claude",
     tag: "تحليل المشاكل واقتراح الحل",
-    what: "يحلل المشكلة ويكتب السبب الجذري وخطوات الإصلاح. الاستهلاك يُحتسب على مفتاحك أنت.",
+    what: "يحلل المشكلة ويكتب السبب الجذري وخطوات الإصلاح. Claude لا يوفّر «تسجيل دخول» لهذا الغرض، لذلك يعمل بمفتاح الفريق تلقائياً، ويمكنك إضافة مفتاحك لتُحتسب الكلفة عليك.",
     placeholder: "sk-ant-api03-…",
     url: "https://console.anthropic.com/settings/keys",
     urlLabel: "افتح مفاتيح Anthropic",
@@ -32,7 +34,7 @@ const INFO: Record<Svc, { name: string; tag: string; what: string; placeholder: 
   github: {
     name: "GitHub",
     tag: "فتح Issues باسمك",
-    what: "عند الضغط على «افتح Issue» تُنشأ المشكلة في المستودع باسم حسابك أنت لا باسم حساب عام.",
+    what: "سجّل الدخول بحساب GitHub وافتح Issues باسمك مباشرة، دون نسخ أي توكن.",
     placeholder: "github_pat_…",
     url: "https://github.com/settings/personal-access-tokens/new",
     urlLabel: "أنشئ توكن في GitHub",
@@ -42,7 +44,7 @@ const INFO: Record<Svc, { name: string; tag: string; what: string; placeholder: 
   grafana: {
     name: "Grafana",
     tag: "قراءة اللوجز بصلاحياتك",
-    what: "تُقرأ السجلات والتحليلات والبحث بواسطة الدكتور بصلاحيات حسابك أنت على grafana.cleanlife.tech.",
+    what: "نتأكد أن إيميلك مسجّل في Grafana ثم نربطه، دون أي مفتاح. القراءة تتم بحساب الخدمة المشترك.",
     placeholder: "glsa_…",
     url: "https://grafana.cleanlife.tech/org/serviceaccounts",
     urlLabel: "افتح Service Accounts",
@@ -64,6 +66,36 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
   const { notify, refreshStatus } = useApp();
 
   const state: "mine" | "team" | "none" = item.mine ? "mine" : item.team ? "team" : "none";
+  const via = (item.mine?.meta.via as string | undefined) ?? (item.mine ? "key" : "");
+  const canOAuth = item.service === "github" && data.oauth.github;
+  const canAccount = item.service === "grafana" && data.account.grafana;
+  const keyOptional = canOAuth || canAccount || item.service === "anthropic";
+
+  async function linkAccount() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/integrations/${item.service}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "account" }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(body.error ?? "تعذّر الربط");
+        haptic(30);
+        return;
+      }
+      setDone(true);
+      setTimeout(() => setDone(false), 1100);
+      notify(`تم ربط ${info.name} بحسابك`);
+      haptic(15);
+      onChanged();
+      void refreshStatus();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function connect() {
     setBusy(true);
@@ -108,7 +140,9 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
 
   const meta = item.mine?.meta ?? {};
   const detail =
-    item.service === "github" && meta.login
+    via === "account"
+      ? `حسابك عضو في ${data.grafanaHost}`
+      : item.service === "github" && meta.login
       ? `@${meta.login}${meta.repoOk === false ? " · لا يصل إلى " + data.repo : ` · يصل إلى ${data.repo}`}`
       : item.service === "grafana" && meta.org
         ? `${meta.org} · ${data.grafanaHost}`
@@ -129,7 +163,7 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
         </div>
         <em className={`pill ${state === "mine" ? (warn ? "warn" : "ok") : state === "team" ? "team" : "off"}`}>
           <i />
-          {state === "mine" ? (warn ? "يحتاج صلاحية" : "متصل بحسابك") : state === "team" ? "مفتاح الفريق" : "غير متصل"}
+          {state === "mine" ? (warn ? "يحتاج صلاحية" : via === "key" ? "متصل بمفتاحك" : "مرتبط بحسابك") : state === "team" ? "مفتاح الفريق" : "غير متصل"}
         </em>
       </header>
 
@@ -137,19 +171,43 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
 
       {state === "mine" && (
         <div className="int-key">
-          <code>••••••••{item.mine!.hint}</code>
+          {via === "account" ? <code>حساب</code> : via === "oauth" ? <code>GitHub</code> : <code>••••••••{item.mine!.hint}</code>}
           {detail && <span className={warn ? "warn" : ""}>{detail}</span>}
         </div>
       )}
       {state === "team" && <p className="int-note">يعمل الآن بمفتاح مشترك للفريق. اربط مفتاحك لتعمل باسمك وصلاحياتك.</p>}
 
       {!open && (
-        <div className="int-actions">
-          <button className={`btn sm ${state === "mine" ? "" : "primary"}`} onClick={() => setOpen(true)}>
-            {state === "mine" ? "تحديث المفتاح" : state === "team" ? "استخدم مفتاحي" : "ربط الآن"}
-          </button>
-          {state === "mine" && <button className="btn sm ghost danger" onClick={() => void disconnect()} disabled={busy}>فصل</button>}
-        </div>
+        <>
+          <div className="int-actions">
+            {canOAuth && state !== "mine" && (
+              <a className="btn sm primary" href="/api/integrations/github/oauth" onClick={() => haptic(10)}>سجّل الدخول بـ GitHub</a>
+            )}
+            {canAccount && state !== "mine" && (
+              <button className="btn sm primary" onClick={() => void linkAccount()} disabled={busy}>
+                {busy ? <span className="spin" /> : done ? "✓" : null} {busy ? "جاري التحقق…" : "اربطه بحسابي"}
+              </button>
+            )}
+            {state === "mine" && (via === "account" || via === "oauth") && canOAuth && (
+              <a className="btn sm" href="/api/integrations/github/oauth">أعد تسجيل الدخول</a>
+            )}
+            {!keyOptional && (
+              <button className={`btn sm ${state === "mine" ? "" : "primary"}`} onClick={() => setOpen(true)}>
+                {state === "mine" ? "تحديث المفتاح" : state === "team" ? "استخدم مفتاحي" : "ربط الآن"}
+              </button>
+            )}
+            {state === "mine" && <button className="btn sm ghost danger" onClick={() => void disconnect()} disabled={busy}>فصل</button>}
+          </div>
+          {keyOptional && (
+            <button className="int-alt" onClick={() => setOpen(true)}>
+              {item.service === "anthropic" ? "أضف مفتاح Claude الخاص بي (اختياري)" : "أو استخدم مفتاحاً شخصياً بدلاً من ذلك"}
+            </button>
+          )}
+          {error && <p className="int-error" role="alert">{error}</p>}
+          {item.service === "github" && !data.oauth.github && state !== "mine" && (
+            <p className="int-note">تسجيل الدخول بـ GitHub غير مفعّل على الخادم بعد؛ يحتاج المسؤول إضافة GITHUB_OAUTH_CLIENT_ID.</p>
+          )}
+        </>
       )}
 
       {open && (
@@ -205,9 +263,18 @@ export function Integrations() {
       setFailed(true);
     }
   }, []);
+  const { notify } = useApp();
   useEffect(() => {
     void load();
-  }, [load]);
+    // Back from GitHub sign-in: show the result once, then tidy the URL.
+    const p = new URLSearchParams(location.search);
+    const ok = p.get("linked");
+    const bad = p.get("linked_error");
+    if (ok || bad) {
+      notify(ok ? "تم ربط GitHub بحسابك" : bad ?? "تعذّر الربط");
+      history.replaceState(null, "", location.pathname);
+    }
+  }, [load, notify]);
 
   const items = data ? ORDER.map((s) => data.services.find((x) => x.service === s)!).filter(Boolean) : [];
   return (

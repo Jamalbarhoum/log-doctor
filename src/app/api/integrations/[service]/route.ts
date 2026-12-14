@@ -1,5 +1,7 @@
 import type { NextRequest } from "next/server";
-import { removeCredential, saveCredential, SERVICES, type Service } from "@/lib/credentials";
+import { config } from "@/lib/config";
+import { removeCredential, saveCredential, saveLink, SERVICES, type Service } from "@/lib/credentials";
+import { grafanaMembership } from "@/lib/grafana";
 import { validate } from "@/lib/integrations";
 import { allow, callerEmail, sameOrigin } from "@/lib/user-creds";
 
@@ -17,7 +19,23 @@ export async function PUT(req: NextRequest, ctx: RouteContext<"/api/integrations
   if (!email) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!allow(email)) return Response.json({ error: "محاولات كثيرة. انتظر دقيقة ثم أعد المحاولة." }, { status: 429 });
 
-  const body = (await req.json().catch(() => null)) as { token?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { token?: unknown; mode?: unknown } | null;
+
+  // Connect by account, no key: Grafana is linked when the signed-in email is a member of the Grafana org.
+  if (body?.mode === "account") {
+    if (service !== "grafana") return Response.json({ error: "هذه الخدمة لا تدعم الربط بالحساب. استخدم تسجيل الدخول أو مفتاحاً." }, { status: 400 });
+    if (email === "demo@local") return Response.json({ error: "الربط بالحساب يحتاج تسجيل دخول Google." }, { status: 400 });
+    const m = await grafanaMembership(email);
+    if (m.result === "not_member") {
+      return Response.json({ error: `إيميلك (${email}) غير مضاف في Grafana. اطلب من مدير Grafana إضافتك ثم أعد المحاولة.` }, { status: 403 });
+    }
+    if (m.result === "unknown") {
+      return Response.json({ error: "تعذّر التحقق من عضويتك: توكن الفريق على الخادم لا يملك صلاحية عرض مستخدمي Grafana. اطلب من المسؤول ذلك، أو استخدم توكنك الشخصي." }, { status: 422 });
+    }
+    await saveLink(email, "grafana", { host: new URL(config.grafanaUrl).host });
+    return Response.json({ ok: true, meta: { via: "account" } });
+  }
+
   const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (!token) return Response.json({ error: "الصق المفتاح أولاً." }, { status: 400 });
   if (token.length > 600) return Response.json({ error: "المفتاح طويل جداً، تأكد أنك نسخته كاملاً وحده." }, { status: 400 });

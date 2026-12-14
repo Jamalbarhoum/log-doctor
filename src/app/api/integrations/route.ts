@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import { publicCredentials, SERVICES } from "@/lib/credentials";
+import { githubOAuthEnabled } from "@/lib/integrations";
 import { callerEmail } from "@/lib/user-creds";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ export async function GET(req: NextRequest) {
   return Response.json({
     email,
     repo: config.githubRepo,
+    // Ways to connect without pasting a key.
+    oauth: { github: githubOAuthEnabled() },
+    account: { grafana: Boolean(config.grafanaToken) },
     grafanaHost: new URL(config.grafanaUrl).host,
     services: SERVICES.map((s) => ({ service: s, mine: (mine as Record<string, unknown>)[s] ?? null, team: team[s] })),
   });

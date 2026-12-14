@@ -111,6 +111,13 @@ export async function saveCredential(email: string, service: Service, token: str
   await save(email, rec);
 }
 
+/** Records that the person's account was verified with the service, without storing any secret. */
+export async function saveLink(email: string, service: Service, meta: Stored["meta"] = {}): Promise<void> {
+  const rec = await load(email);
+  rec[service] = { enc: "", hint: "", meta: { ...meta, via: "account" }, at: Date.now() };
+  await save(email, rec);
+}
+
 export async function removeCredential(email: string, service: Service): Promise<void> {
   const rec = await load(email);
   delete rec[service];
@@ -120,7 +127,7 @@ export async function removeCredential(email: string, service: Service): Promise
 /** The decrypted token, only ever used server-side for a call made on this person's behalf. */
 export async function getCredential(email: string, service: Service): Promise<string | null> {
   const s = (await load(email))[service];
-  if (!s) return null;
+  if (!s || !s.enc) return null;
   try {
     return decrypt(s.enc, email);
   } catch {

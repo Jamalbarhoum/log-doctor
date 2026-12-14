@@ -1282,3 +1282,6 @@ a.ins-row { text-decoration: none; }
 .int-help ol { margin: 8px 0; padding-inline-start: 20px; font-size: 12.5px; color: var(--ink-2); line-height: 1.8; }
 .int-help a { font-size: 12.5px; font-weight: 600; color: var(--brand); text-decoration: none; }
 @media (min-width: 900px) { .int-grid { grid-template-columns: repeat(3, 1fr); align-items: start; } }
+.int-alt { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.int-alt:hover { color: var(--brand); }
+a.btn.sm { text-decoration: none; }

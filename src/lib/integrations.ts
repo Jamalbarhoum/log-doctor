@@ -53,6 +53,8 @@ async function grafana(token: string): Promise<Validated> {
   return { ok: true, meta: { org, host: new URL(config.grafanaUrl).host } };
 }
 
+export const githubOAuthEnabled = () => Boolean(process.env.GITHUB_OAUTH_CLIENT_ID?.trim() && process.env.GITHUB_OAUTH_CLIENT_SECRET?.trim());
+
 export function validate(service: Service, token: string): Promise<Validated> {
   return service === "anthropic" ? anthropic(token) : service === "github" ? github(token) : grafana(token);
 }

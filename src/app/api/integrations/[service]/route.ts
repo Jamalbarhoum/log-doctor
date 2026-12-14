@@ -36,6 +36,9 @@ export async function PUT(req: NextRequest, ctx: RouteContext<"/api/integrations
     return Response.json({ ok: true, meta: { via: "account" } });
   }
 
+  // GitHub connects only through "Sign in with GitHub": no token is ever pasted or stored from this form.
+  if (service === "github") return Response.json({ error: "اربط GitHub بتسجيل الدخول بحساب GitHub (بدون توكن)." }, { status: 400 });
+
   const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (!token) return Response.json({ error: "الصق المفتاح أولاً." }, { status: 400 });
   if (token.length > 600) return Response.json({ error: "المفتاح طويل جداً، تأكد أنك نسخته كاملاً وحده." }, { status: 400 });

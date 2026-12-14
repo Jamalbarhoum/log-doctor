@@ -33,8 +33,8 @@ const INFO: Record<Svc, { name: string; tag: string; what: string; placeholder: 
   },
   github: {
     name: "GitHub",
-    tag: "فتح Issues باسمك",
-    what: "سجّل الدخول بحساب GitHub وافتح Issues باسمك مباشرة، دون نسخ أي توكن.",
+    tag: "فتح Issues وPR باسمك",
+    what: "سجّل الدخول بحساب GitHub ليفتح الدكتور الـ Issues والـ Pull Requests باسمك، دون نسخ أي توكن.",
     placeholder: "github_pat_…",
     url: "https://github.com/settings/personal-access-tokens/new",
     urlLabel: "أنشئ توكن في GitHub",
@@ -69,6 +69,7 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
   const via = (item.mine?.meta.via as string | undefined) ?? (item.mine ? "key" : "");
   const canOAuth = item.service === "github" && data.oauth.github;
   const canAccount = item.service === "grafana" && data.account.grafana;
+  const oauthOnly = item.service === "github"; // GitHub is linked by signing in, never by a pasted token
   const keyOptional = canOAuth || canAccount || item.service === "anthropic";
 
   async function linkAccount() {
@@ -188,24 +189,27 @@ function Card({ item, data, onChanged }: { item: Item; data: Data; onChanged: ()
                 {busy ? <span className="spin" /> : done ? "✓" : null} {busy ? "جاري التحقق…" : "اربطه بحسابي"}
               </button>
             )}
-            {state === "mine" && (via === "account" || via === "oauth") && canOAuth && (
+            {state === "mine" && (via === "account" || via === "oauth" || oauthOnly) && canOAuth && (
               <a className="btn sm" href="/api/integrations/github/oauth">أعد تسجيل الدخول</a>
             )}
-            {!keyOptional && (
+            {!keyOptional && !oauthOnly && (
               <button className={`btn sm ${state === "mine" ? "" : "primary"}`} onClick={() => setOpen(true)}>
                 {state === "mine" ? "تحديث المفتاح" : state === "team" ? "استخدم مفتاحي" : "ربط الآن"}
               </button>
             )}
             {state === "mine" && <button className="btn sm ghost danger" onClick={() => void disconnect()} disabled={busy}>فصل</button>}
           </div>
-          {keyOptional && (
+          {keyOptional && !oauthOnly && (
             <button className="int-alt" onClick={() => setOpen(true)}>
               {item.service === "anthropic" ? "أضف مفتاح Claude الخاص بي (اختياري)" : "أو استخدم مفتاحاً شخصياً بدلاً من ذلك"}
             </button>
           )}
           {error && <p className="int-error" role="alert">{error}</p>}
           {item.service === "github" && !data.oauth.github && state !== "mine" && (
-            <p className="int-note">تسجيل الدخول بـ GitHub غير مفعّل على الخادم بعد؛ يحتاج المسؤول إضافة GITHUB_OAUTH_CLIENT_ID.</p>
+            <p className="int-note">
+              تسجيل الدخول بـ GitHub غير مفعّل على الخادم بعد. على المسؤول إنشاء OAuth App في GitHub (Settings ← Developer settings ← OAuth Apps) وجعل الـ Callback URL
+              {" "}<code>{"<APP_URL>"}/api/integrations/github/oauth</code>{" "}ثم إضافة GITHUB_OAUTH_CLIENT_ID وGITHUB_OAUTH_CLIENT_SECRET في Vercel وإعادة النشر.
+            </p>
           )}
         </>
       )}

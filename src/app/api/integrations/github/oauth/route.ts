@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     const url = new URL("https://github.com/login/oauth/authorize");
     url.searchParams.set("client_id", clientId);
     url.searchParams.set("redirect_uri", redirectUri);
-    url.searchParams.set("scope", "repo"); // needed to open issues in a private repo
+    url.searchParams.set("scope", "repo"); // read code, push a fix branch and open pull requests/issues in the private backend repo
     url.searchParams.set("state", state);
     url.searchParams.set("allow_signup", "false");
     const res = NextResponse.redirect(url);

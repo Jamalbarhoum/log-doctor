@@ -110,9 +110,40 @@ function normUrl(url: string): string {
     .join("/");
 }
 
-export function categorize(p: Pick<ParsedLine, "message" | "error" | "stack" | "url" | "status">): Category {
-  const text = [p.message, p.error, p.stack?.slice(0, 1500), p.url].filter(Boolean).join(" ");
+type Classifiable = Pick<ParsedLine, "message" | "error" | "stack" | "url" | "status">;
+
+function textOf(p: Classifiable): string {
+  return [p.message, p.error, p.stack?.slice(0, 1500), p.url].filter(Boolean).join(" ");
+}
+
+/** NestJS HttpException subclasses thrown on purpose to answer the client with a 4xx. */
+const CLIENT_EXCEPTION = /\b(BadRequest|NotFound|Conflict|Forbidden|Unauthorized|UnprocessableEntity|NotAcceptable|PayloadTooLarge)Exception\b/;
+
+/** Final payment-gateway outcomes that mean "the customer's payment did not go through", not "our system broke". */
+const PAYMENT_REJECTION = /Charge failed\.?\s*Status:\s*(DECLINED|CANCELL?ED|ABANDONED|TIMEDOUT|RESTRICTED|VOID)\b/i;
+
+/**
+ * True when the line records the system correctly refusing something (a declined card, a request the
+ * business rules reject). These are logged at `error` but are not faults, so they must not rank as high.
+ * A 5xx status always means a real fault, whatever the message says.
+ */
+export function isExpectedOutcome(p: Classifiable): boolean {
+  if (p.status && p.status >= 500) return false;
+  const text = textOf(p);
+  return CLIENT_EXCEPTION.test(text) || PAYMENT_REJECTION.test(text);
+}
+
+export function categorize(p: Classifiable): Category {
+  const text = textOf(p);
   if (p.status === 401 || p.status === 403) return "auth";
+  // A deliberate 4xx exception is classified by what it says, not by the framework frames in its stack
+  // (a BadRequestException thrown inside a typeorm transaction is not a database problem).
+  const client = CLIENT_EXCEPTION.exec(text)?.[1];
+  if (client && !(p.status && p.status >= 500)) {
+    if (client === "NotFound") return "not_found";
+    if (client === "Unauthorized" || client === "Forbidden") return "auth";
+    return "validation";
+  }
   if (/out of memory|heap limit|ENOMEM|EMFILE|too many open files|no space left|OOMKilled|SIGKILL/i.test(text)) return "resource";
   if (/typeorm|prisma|sequelize|QueryFailedError|postgres|mysql|\bsql\b|SQLSTATE|deadlock|duplicate key|violates|relation .* does not exist|ER_[A-Z_]+|connection pool|mongo/i.test(text)) return "database";
   if (/timeout|timed out|ETIMEDOUT|ESOCKETTIMEDOUT|deadline exceeded/i.test(text)) return "timeout";
@@ -126,15 +157,20 @@ export function categorize(p: Pick<ParsedLine, "message" | "error" | "stack" | "
   return "application";
 }
 
-function score(level: string, status: number | undefined, category: Category, count: number, lastSeen: number): Severity {
+export function score(level: string, status: number | undefined, category: Category, count: number, lastSeen: number, expected = false): Severity {
   let s = level === "critical" ? 4 : level === "error" ? 3 : level === "warn" ? 1 : 2;
   if (status && status >= 500) s = Math.max(s, 3);
-  s += ({ resource: 2, database: 1, payment: 2, timeout: 1, validation: -1, not_found: -1 } as Partial<Record<Category, number>>)[category] ?? 0;
+  // Expected refusals are logged at `error`, but they are the system working: start at the bottom and
+  // skip the category bonus, so only sheer volume (e.g. a gateway declining everything) can raise them.
+  if (expected) s = 1;
+  else s += ({ resource: 2, database: 1, payment: 2, timeout: 1, validation: -1, not_found: -1 } as Partial<Record<Category, number>>)[category] ?? 0;
   if (count >= 500) s += 2;
   else if (count >= 50) s += 1;
   if (count >= 5 && Date.now() - lastSeen < 15 * 60_000) s += 1;
   // Client-side errors (bad payloads, missing records) never outrank real server faults.
   if (category === "validation" || category === "not_found") s = Math.min(s, 3);
+  // Expected outcomes never reach high/critical, however often they repeat.
+  if (expected) s = Math.min(s, 3);
   if (s >= 6) return "critical";
   if (s >= 4) return "high";
   if (s >= 2) return "medium";
@@ -203,7 +239,7 @@ export function analyze(lines: LogLine[], windowMs: number): { issues: Issue[]; 
       fingerprint: createHash("sha1").update(key).digest("hex").slice(0, 12),
       title: meta.title || "Unknown error",
       category,
-      severity: score(level, first.status, category, items.length, lastSeen),
+      severity: score(level, first.status, category, items.length, lastSeen, isExpectedOutcome(first)),
       level: level || "error",
       count: items.length,
       firstSeen,
